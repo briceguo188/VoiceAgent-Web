@@ -231,7 +231,7 @@ def map_emotion(raw: Any) -> str | None:
 
 def load_or_create_token() -> str:
     env_tok = (os.environ.get("VOICE_AGENT_XIAOZHI_TOKEN") or "").strip()
-    if env_tok:
+    if len(env_tok) >= 16:
         return env_tok
     if TOKEN_PATH.is_file():
         saved = TOKEN_PATH.read_text(encoding="utf-8", errors="ignore").strip()
@@ -246,7 +246,7 @@ def load_or_create_token() -> str:
 
 
 def load_allowed_devices() -> set[str] | None:
-    """Return the device allowlist, or None when no file exists (any device is accepted)."""
+    """Return the device allowlist, or None when no allowlist file exists."""
     if not DEVICES_PATH.is_file():
         return None
     out: set[str] = set()
@@ -260,7 +260,7 @@ def load_allowed_devices() -> set[str] | None:
 def device_allowed(device_id: str) -> bool:
     allow = load_allowed_devices()
     if allow is None:
-        return True
+        return os.environ.get("VOICE_AGENT_XIAOZHI_ALLOW_ANY", "").strip().lower() in ("1", "true", "yes")
     return (device_id or "").strip().lower() in allow
 
 
@@ -1307,6 +1307,10 @@ async def handle_ws_xiaozhi(request: web.Request) -> web.WebSocketResponse:
     features = hello.get("features") if isinstance(hello.get("features"), dict) else {}
     simulator = bool(features.get("simulator"))
     proto_version = int(hello.get("version") or 1)
+    if not simulator and not device_allowed(device_id):
+        log.warning("xiaozhi WS rejected: device %s not in allowlist", device_id or "(none)")
+        await ws.close(code=1008, message=b"device not allowed")
+        return ws
 
     session = XiaoZhiSession(
         ws,
@@ -1384,11 +1388,13 @@ async def handle_ws_xiaozhi(request: web.Request) -> web.WebSocketResponse:
                 elif ctype == "abort":
                     await session.abort(str(cmd.get("reason") or "abort"))
                 elif ctype == "sim.text":
-                    text = str(cmd.get("text") or "").strip()
-                    if text:
-                        await session.simulate_text(text)
+                    if session.simulator:
+                        text = str(cmd.get("text") or "").strip()
+                        if text:
+                            await session.simulate_text(text)
                 elif ctype == "sim.emotion":
-                    await session.push_emotion(str(cmd.get("emotion") or "neutral"))
+                    if session.simulator:
+                        await session.push_emotion(str(cmd.get("emotion") or "neutral"))
                 elif ctype == "mcp":
                     await session.on_mcp_payload(cmd.get("payload"))
                 elif ctype == "music.status":
@@ -1460,8 +1466,8 @@ async def handle_console_state(request: web.Request) -> web.Response:
             "devices": devices,
             "lan_ip": lan_ip,
             "port": XIAOZHI_PORT,
-            "console_url": f"http://{lan_ip}:{XIAOZHI_PORT}/console?token={token}",
-            "https_url": f"https://{lan_ip}:8443/console?token={load_or_create_lan_token()}",
+            "console_url": f"http://{lan_ip}:{XIAOZHI_PORT}/console",
+            "https_url": f"https://{lan_ip}:8443/console",
             "firmware_url": f"http://{lan_ip}:{XIAOZHI_PORT}/xiaozhi/firmware/xiaozhi.bin?token={token}",
             "assets_url": f"http://{lan_ip}:{XIAOZHI_PORT}/xiaozhi/firmware/assets.bin?token={token}",
             "emotions": list(DEVICE_EMOTIONS),
@@ -1614,14 +1620,17 @@ async def handle_emotion_broadcast(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "emotion": emotion, "devices": pushed})
 
 
+_PUBLIC_OTA_PATHS = frozenset({"/xiaozhi/ota", "/xiaozhi/ota/", "/xiaozhi/ota/activate", "/healthz"})
+
+
 @web.middleware
 async def xiaozhi_auth_middleware(request: web.Request, handler):
     path = request.path
-    if path.startswith("/xiaozhi/ota") or path == "/healthz":
+    if path in _PUBLIC_OTA_PATHS:
         return await handler(request)
     expected = str(request.app.get("xz_token") or "")
     if not expected:
-        return await handler(request)
+        return web.json_response({"ok": False, "error": "服务端访问令牌未初始化"}, status=500)
     supplied = (request.query.get("token") or "").strip()
     if not supplied:
         auth = (request.headers.get("Authorization") or "").strip()
@@ -2114,10 +2123,18 @@ def create_xiaozhi_app(rt) -> web.Application:
     app.router.add_get("/healthz", _health)
     allow = load_allowed_devices()
     if allow is None:
-        log.warning(
-            "No %s file: any device on the LAN may bootstrap. Create it (one MAC per line) to restrict.",
-            DEVICES_PATH.name,
-        )
+        if os.environ.get("VOICE_AGENT_XIAOZHI_ALLOW_ANY", "").strip().lower() in ("1", "true", "yes"):
+            log.warning(
+                "VOICE_AGENT_XIAOZHI_ALLOW_ANY is enabled without %s: any LAN device may bootstrap.",
+                DEVICES_PATH.name,
+            )
+        else:
+            log.info(
+                "No %s file found: hardware OTA/WS connections are denied by default. "
+                "Create %s (one device MAC per line) to authorize your ESP32 device(s).",
+                DEVICES_PATH.name,
+                DEVICES_PATH.name,
+            )
     else:
-        log.info("Xiaozhi device allowlist: %s", ", ".join(sorted(allow)))
+        log.info("Xiaozhi device allowlist (%d device(s) configured)", len(allow))
     return app

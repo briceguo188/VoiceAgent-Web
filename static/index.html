@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
+<meta name="referrer" content="no-referrer" />
 <title>Voice Agent · DSH 智能语音工作台</title>
 <style>
   :root {
@@ -1748,9 +1749,13 @@ const $ = (id) => document.getElementById(id);
 
 const LAN_TOKEN = (() => {
   try {
-    const q = new URLSearchParams(location.search).get('token');
+    const params = new URLSearchParams(location.search);
+    const q = params.get('token');
     if (q) {
       sessionStorage.setItem('va_lan_token', q);
+      params.delete('token');
+      const rest = params.toString();
+      history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
       return q;
     }
     return sessionStorage.getItem('va_lan_token') || '';
@@ -1766,6 +1771,12 @@ function apiHeaders(extra = {}) {
 function withTokenUrl(url) {
   if (!url || !LAN_TOKEN) return url;
   if (url.includes('token=')) return url;
+  try {
+    const resolved = new URL(url, location.href);
+    if (resolved.origin !== location.origin) return url;
+  } catch {
+    return url;
+  }
   return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(LAN_TOKEN);
 }
 

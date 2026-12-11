@@ -1,8 +1,12 @@
 {
   "name": "dsh-voice-bridge",
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22.3.0"
+  },
   "description": "In-process DeepSeek Harness bridge plugin for VoiceAgent-Web (real dsh-agent-loop, voice-foreground/voice-shadow presets, SSE streaming, barge-in cancel, subagent tree & music events).",
   "main": "index.js",
   "exports": {

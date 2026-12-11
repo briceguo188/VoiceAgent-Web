@@ -127,6 +127,7 @@ class MusicMediaTests(unittest.IsolatedAsyncioTestCase):
         auth={"Authorization":"Bearer art-test"}
         expected=[{"start_ms":1400,"text":"合成测试歌词"}]
         with patch.object(bridge,"load_or_create_token",return_value="art-test"), \
+             patch.object(bridge,"load_allowed_devices",return_value={"wire-fixture"}), \
              patch.object(bridge,"_MUSIC_ART",MusicArt()), \
              patch.object(bridge,"_fetch_lyric_subtitles",AsyncMock(return_value=expected)), \
              patch("music_bridge.resolve_playable_tracks",AsyncMock(return_value={"ok":True,"tracks":[track()]})):
@@ -315,6 +316,7 @@ class MusicMediaTests(unittest.IsolatedAsyncioTestCase):
         hello = {"type": "hello", "features": {"music_ui": True, "music_seek": True},
                  "audio_params": {"format": "pcm"}}
         with patch.object(bridge, "load_or_create_token", return_value="fixture"), \
+             patch.object(bridge, "load_allowed_devices", return_value={"wire-test"}), \
              patch.object(bridge, "_fetch_lyric_subtitles", AsyncMock(return_value=[])):
             async with TestClient(TestServer(bridge.create_xiaozhi_app(rt))) as client:
                 async with client.ws_connect("/ws/xiaozhi", headers=auth) as ws:

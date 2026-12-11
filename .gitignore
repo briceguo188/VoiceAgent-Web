@@ -1,10 +1,21 @@
-# Python runtime & caches
+# Python / Node runtime & caches
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 *.egg-info/
 .pytest_cache/
+node_modules/
+dsh-voice-bridge/node_modules/
+
+# OS / IDE / temp archives
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.bak
+*.zip
+*.sql
 
 # Local models, firmware binaries & third-party runtimes
 models/

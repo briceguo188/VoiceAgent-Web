@@ -619,7 +619,7 @@ async def handle_music_cover_proxy(request: web.Request) -> web.Response:
     if not raw_url.startswith(("http://", "https://")):
         return web.Response(status=400)
     current_url = raw_url
-    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://music.163.com/"}
+    headers = {"User-Agent": "VoiceAgent-CoverProxy/1.0"}
     try:
         # Manually follow up to 2 redirects, re-validating every hop against COVER_ALLOWED_SUFFIXES
         for _ in range(3):

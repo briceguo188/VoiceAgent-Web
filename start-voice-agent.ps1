@@ -4,7 +4,11 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $Root
 $Py = Join-Path $Root ".venv\Scripts\python.exe"
+if (-not (Test-Path $Py)) {
+    throw "Python virtualenv not found at $Py. Create it first: python -m venv .venv && .\.venv\Scripts\pip install -r requirements.txt"
+}
 $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } |
     Select-Object -ExpandProperty IPAddress -Unique

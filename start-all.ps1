@@ -1,5 +1,6 @@
 # One-click launcher for DSH Web Host (3080) + optional local GPU microservices + VoiceAgent-Web (8440/8443/8441)
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $Root
 
 $dshUp = Get-NetTCPConnection -LocalPort 3080 -State Listen -ErrorAction SilentlyContinue
 if (-not $dshUp) {

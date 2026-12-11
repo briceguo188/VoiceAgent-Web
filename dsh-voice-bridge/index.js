@@ -35,7 +35,7 @@ const WMO_ZH = {
 
 function isLoopback(req) {
   const addr = req.socket?.remoteAddress
-  if (addr === undefined) return true
+  if (!addr) return false
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr.startsWith('127.')
 }
 

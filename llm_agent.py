@@ -95,7 +95,7 @@ def load_skills_summary() -> list[dict[str, str]]:
                 except Exception:
                     pass
             seen.add(item.name)
-            skills.append({"name": item.name, "source": source, "description": desc, "path": str(item)})
+            skills.append({"name": item.name, "source": source, "description": desc})
     return skills
 
 

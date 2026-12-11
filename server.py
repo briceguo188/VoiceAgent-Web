@@ -30,6 +30,29 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+
+def _load_local_dotenv() -> None:
+    """Load key=value entries from project `.env` into os.environ (without overriding existing env)."""
+    env_file = Path(__file__).resolve().parent / ".env"
+    if not env_file.is_file():
+        return
+    try:
+        for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            key = k.strip()
+            val = v.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except Exception:
+        pass
+
+
+_load_local_dotenv()
 
 from aiohttp import WSMsgType, web
 from cryptography import x509
@@ -2514,13 +2537,42 @@ async def handle_ws_voice(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+def _is_loopback_host(host_header: str | None) -> bool:
+    raw = (host_header or "").strip().lower()
+    if not raw:
+        return False
+    if raw.startswith("["):
+        hostname = raw.split("]", 1)[0].lstrip("[")
+    else:
+        hostname = raw.split(":", 1)[0]
+    return hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def _origin_matches_host(origin: str | None, host_header: str | None) -> bool:
+    if not origin:
+        return True
+    try:
+        parsed = urlsplit(origin)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        return parsed.netloc.lower() == (host_header or "").strip().lower()
+    except ValueError:
+        return False
+
+
 @web.middleware
 async def lan_auth_middleware(request: web.Request, handler):
+    host_header = request.headers.get("Host") or ""
+    origin = request.headers.get("Origin")
+    if origin and not _origin_matches_host(origin, host_header):
+        return web.json_response({"ok": False, "error": "跨源请求被拒绝"}, status=403)
     if _is_loopback_peer(request.remote):
-        return await handler(request)
+        if _is_loopback_host(host_header):
+            return await handler(request)
+        return web.json_response({"ok": False, "error": "拒绝非回环 Host 访问本地回环接口"}, status=403)
     expected = str(request.app.get("lan_token") or "")
     if not expected:
-        return await handler(request)
+        return web.json_response({"ok": False, "error": "服务端局域网令牌未初始化"}, status=500)
     q_tok = (request.query.get("token") or "").strip()
     c_tok = (request.cookies.get("va_lan_token") or "").strip()
     h_tok = (request.headers.get("X-Voice-Token") or "").strip()
@@ -2530,7 +2582,7 @@ async def lan_auth_middleware(request: web.Request, handler):
     supplied = q_tok or h_tok or c_tok
     if not supplied or not secrets.compare_digest(supplied, expected):
         return web.json_response(
-            {"ok": False, "error": "局域网访问需要令牌，请使用启动日志中的 ?token=... 链接打开"},
+            {"ok": False, "error": "局域网访问需要令牌，请在请求头携带 X-Voice-Token 或首次使用 ?token=<.lan_token内容> 打开"},
             status=401,
         )
     resp = await handler(request)
@@ -2657,7 +2709,7 @@ def main() -> None:
     log.info("  Local PC (HTTP) : http://127.0.0.1:%d", http_port)
     for ip in ips:
         if ip != "127.0.0.1":
-            log.info("  LAN / Mobile    : https://%s:%d/?token=%s", ip, https_port, lan_token)
+            log.info("  LAN / Mobile    : https://%s:%d/  (token stored in %s)", ip, https_port, LAN_TOKEN_PATH.name)
     log.info("  DSH Host Bridge : %s", DSH_WEB_ORIGIN)
     log.info("==========================================================")
 
