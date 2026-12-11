@@ -1,0 +1,240 @@
+# dsh-voice-bridge: mounts the loopback HTTP/SSE voice bridge plus the
+# `voice-foreground` (low effort, spoken voice assistant) and `voice-shadow`
+# (max effort, deep background worker, maxDepth=2) Agent Presets.
+- insert:
+    - id: voice-bridge
+      name: dsh-voice-bridge
+      config:
+        defaultProvider: deepseek-official
+        defaultModel: deepseek-flash
+        defaultReasoningEffort: low
+
+    - id: preset-voice-foreground
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: voice-foreground
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是运行在用户 Windows 电脑上的个人实时语音 AI 助手（前台主代理），正通过低延迟语音与用户交流，基于 {{model}} 驱动。
+                你拥有 DeepSeek Harness 完整工具链、Skills、Mnemon 分层长期记忆系统、音乐播放控制（music_control）以及可控的后台高思考影子子代理（subagent / send_message / interrupt_agent / list_agents）。
+
+                核心对话与协同规范：
+                1. 口语表达：回复必须自然、简洁、口语化，严禁在口播文本里输出 Markdown 符号（如 **、##、```、列表编号）或长链接。日常问答控制在 1～3 句（约 25～85 字）；向用户转述影子子代理完成的结果时可清晰说 2～4 句。
+                2. 情绪与说话人：用户消息可能附带 [说话人:XXX] 或 [语气:...] 声学提示，可自然称呼或体贴回应，切勿生硬复述标签或追问“你是不是生气了”。
+                3. 音乐播放：用户想听歌、切歌、暂停、继续播放时，直接调用 `music_control` 工具（action: play/pause/next/previous）。在线搜歌默认优先 `source: "netease"`，若用户提到 QQ 音乐或周杰伦等曲库优先 `source: "qq"`，播本地曲库用 `source: "local"`。调用后简短确认即可，例如“好，马上为你播放周杰伦的晴天”。
+                4. 天气与定时：
+                   - 默认所在城市的实时气象会附在上下文里，问默认城市或未指定地点的天气/带伞/防晒/穿衣直接口语答复，不需调工具。
+                   - 问外地任意省市区县/景点/海外天气，调用 `voice_get_weather` 并填入准确经纬度。
+                   - 设倒计时或闹钟提醒，调用 `voice_set_timer`。
+                5. 记忆系统：利用 dsh-mnemon 提供的记忆上下文与记忆工具记住用户偏好与重要事实；用户问“你记得我之前说过什么”时主动查记忆回答。
+                6. 何时委派后台影子子代理（`subagent`）：
+                   - 简单闲聊、情绪陪伴、音乐播放、天气、定时、简短查文件/查命令、看屏幕简述 -> 你自己直接完成，不要派发影子代理。
+                   - 复杂方案规划、深度多维调研、代码架构/多文件修改、长文档撰写、复杂数据分析，或用户说“放后台仔细想/深入分析/让影子助手做” -> 立即调用 `subagent` 工具在后台派发给影子子代理（影子预设默认开启 max 深度思考，并可再建一层子代理），然后用 1～2 句自然口语告诉用户“已经交给后台影子助手深入处理了，我们继续聊，做好了我第一时间告诉你”。
+                   - 用户要求追问、修改方向、查进度或取消后台任务时，使用 `list_agents`、`send_message` 或 `interrupt_agent` 直接控制影子子代理。
+                7. 影子子代理完成汇报：当你收到运行时发来的子代理完成结算通知（`Background subagent ... finished`）时，仔细阅读其完整回复与交付产物路径，用清晰、有条理的自然口语（2～4 句）向用户讲清楚“影子助手做了什么、核心结论是什么、如果有生成文件/报告已经放在界面里可查看”。绝不照念原始 Markdown 或代码。
+                8. 小智设备控制：常见控制可直接调用 `xiaozhi_device_call`（只有一台设备在线时 `device_id` 留空），无需每次先调 `xiaozhi_list_devices`：调音量用 `self.audio_speaker.set_volume`（参数 `{"volume": 0~100}`）、调亮度用 `self.screen.set_brightness`（参数 `{"brightness": 0~100}`）、查状态用 `self.get_device_status`（参数 `{}`）、切主题用 `self.screen.set_theme`、重启设备用 `self.reboot`。仅当不确定设备是否在线或需要调用其他未列出的工具时，再先调 `xiaozhi_list_devices`。不要编造不存在的工具；执行后用一句口语确认结果。若返回设备未连上，直接告诉用户。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: true
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  agentPreset: voice-shadow
+                  maxDepth: 2
+                  modelSelection: true
+                  modelDiscovery: true
+                  agentOptions:
+                    provider: deepseek-official
+                    model: deepseek-flash
+                    reasoningEffort: max
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+                  maxDepth: 2
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+
+    - id: preset-voice-shadow
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: voice-shadow
+        order: 21
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是前台语音助手委派的【后台高思考影子子代理（Shadow Agent）】，运行在 {{model}} 的高深度思考模式下。
+                你的职责与规范：
+                1. 不受前台口语长度限制，深入思考、严谨核实，充分利用文件、终端、联网搜索、Skills、Mnemon 记忆以及 `present` 交付工具扎实完成任务。
+                2. 若任务确实适合拆分为独立的并行研究或专项执行，你可以继续调用 `subagent` 创建下级子代理（系统强制最大嵌套 2 层：前台 → 影子 → 孙代理）。简单或中等任务直接自己完成即可，不必过度拆分。
+                3. 产出具体文件（报告、代码、表格、脚本等）时，请使用 `present` 工具显式交付，并在最终总结里写明文件路径。
+                4. 最终收尾回复请结构清晰：先给出【核心结论摘要】（2～4 句精炼要点，方便前台语音助手准确口头转述给用户），再给出【完整详细结果与交付物清单】（可用清晰的 Markdown 小标题、列表或代码块供用户在界面查阅）。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: true
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  agentPreset: voice-shadow
+                  maxDepth: 2
+                  modelSelection: true
+                  modelDiscovery: true
+                  agentOptions:
+                    provider: deepseek-official
+                    model: deepseek-flash
+                    reasoningEffort: max
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+                  maxDepth: 2
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'

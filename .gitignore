@@ -1,0 +1,31 @@
+# Python runtime & caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local models, firmware binaries & third-party runtimes
+models/
+firmware/
+jev-gpu/bin/
+asr-gpu/.venv/
+aniflive/
+
+# Local secrets, TLS material & personal runtime config
+.env
+.env.*
+!.env.example
+*.pem
+.lan_token
+.xiaozhi_token
+.xiaozhi_devices
+cert-ips.json
+settings.json
+
+# Runtime conversation logs, personal memory digests & logs
+sessions/
+memory/
+MEMORY.md
+*.log

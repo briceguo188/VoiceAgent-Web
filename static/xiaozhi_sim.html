@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<title>小智设备模拟器 · VoiceAgent-Web</title>
+<style>
+:root{
+  --bg:#0b0d12; --panel:#141821; --panel2:#1a1f2b; --line:#262d3b; --text:#e6e9ef; --dim:#8b93a7;
+  --accent:#4f8cff; --ok:#3ecf8e; --warn:#ffb020; --err:#ff5d5d; --user:#8fb8ff; --bot:#ffe08a;
+  --scale:1;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:600}
+header .sp{flex:1}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--panel2);
+  border:1px solid var(--line);color:var(--dim);font-size:12px}
+.badge.on{color:var(--ok);border-color:#1f5b43}
+.badge.off{color:var(--err);border-color:#5b2222}
+.banner{margin:12px 20px 0;padding:10px 14px;border-radius:10px;border:1px solid #5b3a12;background:#2a1e0c;color:#ffcf8a;font-size:13px}
+.banner.err{border-color:#5b2222;background:#2a1212;color:#ffb3b3}
+.banner code{color:#fff;word-break:break-all}
+main{display:grid;grid-template-columns:minmax(320px,560px) minmax(320px,1fr);gap:20px;padding:20px;align-items:start}
+main>section{min-width:0}
+@media (max-width:920px){main{grid-template-columns:minmax(0,1fr)}}
+.device-holder{width:calc(480px * var(--scale));height:calc(480px * var(--scale));margin:0 auto}
+.device{width:480px;height:480px;transform:scale(var(--scale));transform-origin:top left;border-radius:24px;background:#000;
+  position:relative;overflow:hidden;box-shadow:0 0 0 10px #171a21,0 0 0 12px #2b303b,0 24px 60px rgba(0,0,0,.65);
+  transition:box-shadow .25s ease}
+body[data-state="listening"] .device{box-shadow:0 0 0 10px #171a21,0 0 0 12px #2b303b,0 0 0 15px rgba(79,140,255,.55),0 24px 60px rgba(0,0,0,.65)}
+body[data-state="speaking"] .device{box-shadow:0 0 0 10px #171a21,0 0 0 12px #2b303b,0 0 0 15px rgba(62,207,142,.55),0 24px 60px rgba(0,0,0,.65)}
+.statusbar{position:absolute;top:20px;left:0;right:0;text-align:center;color:#9aa3b5;font-size:20px;letter-spacing:1px}
+.icons{position:absolute;right:36px;top:22px;display:flex;gap:8px;align-items:center;color:#9aa3b5;font-size:15px}
+.emoji-wrap{position:absolute;top:74px;left:0;right:0;height:272px;display:flex;align-items:center;justify-content:center}
+#face{width:266px;height:266px}
+/* The 2.16-inch panel is square with small rounded corners. */
+.chat{position:absolute;left:34px;right:34px;bottom:39px;display:grid;gap:7px;text-align:center}
+.chat>div{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;min-width:0;
+  overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
+  font-family:'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Segoe UI',sans-serif}
+.chat>div:empty{display:none}
+#chat-user{color:var(--user);font-size:21px;line-height:1.45;-webkit-line-clamp:2}
+#chat-assistant{color:var(--bot);font-size:23px;line-height:1.45;-webkit-line-clamp:3}
+#mic-bars{position:absolute;left:0;right:0;bottom:14px;height:22px;display:flex;justify-content:center;align-items:flex-end;gap:3px;
+  opacity:0;transition:opacity .2s}
+body[data-state="listening"] #mic-bars{opacity:1}
+#mic-bars i{width:4px;height:3px;background:var(--accent);border-radius:2px;transition:height .06s linear}
+.controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:16px 0 4px}
+button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:#3a455c}
+button.primary{background:#1d3a78;border-color:#2f5bb0}
+button.primary:hover{background:#234a94}
+button:disabled{opacity:.45;cursor:not-allowed}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:13px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.5px}
+.kv{display:flex;gap:10px;font-size:13px;padding:2px 0}
+.kv span{color:var(--dim);min-width:64px}
+.kv b{font-weight:500;word-break:break-all}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=text],input[type=file],select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);
+  border-radius:8px;padding:7px 10px;min-width:0}
+input[type=text]{flex:1}
+input[type=range]{accent-color:var(--accent)}
+label.chk{display:inline-flex;align-items:center;gap:6px;color:var(--dim);font-size:12px;cursor:pointer}
+.emo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.emo-grid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;font-size:11px;color:var(--dim)}
+.emo-grid canvas{width:40px;height:40px}
+ul.mini{list-style:none;margin:8px 0 0;padding:0;font-size:12px;color:var(--dim);max-height:150px;overflow:auto}
+ul.mini li{padding:3px 0;border-top:1px dashed var(--line);word-break:break-all}
+ul.mini li b{color:var(--text);font-weight:500}
+#log{background:#0a0c11;border:1px solid var(--line);border-radius:8px;height:260px;overflow:auto;padding:8px 10px;
+  font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#aab3c5;white-space:pre-wrap;word-break:break-all}
+#log .tx{color:#7cc4ff}
+#log .rx{color:#9be7b5}
+#log .emo{color:#ffd479}
+#log .ev{color:#8b93a7}
+#log .err{color:#ff8f8f}
+#log .ok{color:#3ecf8e}
+#log .aud{color:#5c6478}
+.hint{color:var(--dim);font-size:12px;margin-top:8px}
+.music{position:absolute;top:74px;left:34px;right:34px;height:272px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center}
+.music[hidden]{display:none}
+.emoji-wrap[hidden]{display:none}
+.m-cover{width:118px;height:118px;border-radius:18px;background:#1a1f2b;box-shadow:0 8px 24px rgba(0,0,0,.5);overflow:hidden;display:flex;align-items:center;justify-content:center;color:#5c6478;font-size:40px}
+.m-cover img{width:100%;height:100%;object-fit:cover;display:none}
+.m-cover.has-img img{display:block}
+.m-cover.has-img{color:transparent}
+.m-title{color:#fff;font-size:22px;font-weight:600;line-height:1.25;max-width:100%;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.m-artist{color:#9aa3b5;font-size:16px;max-width:100%;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.m-lyric{color:#ffe08a;font-size:17px;min-height:24px;max-width:100%;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.m-bar{width:100%;height:5px;border-radius:3px;background:#262d3b;overflow:hidden;margin-top:4px}
+.m-bar i{display:block;height:100%;width:0;background:#4f8cff;border-radius:3px}
+.m-time{width:100%;display:flex;justify-content:space-between;color:#8b93a7;font-size:13px}
+/* The full square belongs to the selected scene; leave a small inset at the corners. */
+.device{background:#060d11;transition:filter .32s ease,box-shadow .25s ease}
+.emoji-wrap{top:58px;height:278px}
+.statusbar{font-size:16px;top:25px;color:#89aaad}
+.icons{top:28px;right:34px;font-size:11px;opacity:.7}
+.device[data-scene="clock"] .chat,.device[data-scene="music"] .chat,
+.device[data-scene="clock"] .icons,.device[data-scene="clock"] .statusbar,
+.device[data-scene="music"] .icons,.device[data-scene="music"] .statusbar{display:none}
+/* The seconds marker moves once per second; only the small weather art otherwise animates. */
+.clock{position:absolute;inset:0;isolation:isolate;display:block;text-align:center;--sky:#9ac4bb;
+  background:linear-gradient(160deg,#162a30 0%,#0c1b21 38%,#071114 78%)}
+.device[data-weather="clear"] .clock,.device[data-weather="partly"] .clock{--sky:#e1bf85}
+.device[data-weather="rain"] .clock{--sky:#86c4e5}
+.device[data-weather="snow"] .clock{--sky:#ccdce6}
+.device[data-weather="thunder"] .clock{--sky:#b8a9e0}
+.clock[hidden]{display:none}
+.clock-dial{position:absolute;inset:0;width:100%;height:100%;color:var(--sky);opacity:.76;pointer-events:none}
+.clock .eyebrow,.music .eyebrow{font-size:12px;font-weight:650;letter-spacing:.20em;color:#8ad7c5}
+.clock .eyebrow{position:absolute;inset:89px 80px auto;color:var(--sky)}
+.clock-time{position:absolute;inset:139px 52px auto;font:530 98px/1.05 "Segoe UI Variable","Segoe UI",sans-serif;
+  letter-spacing:-.062em;font-variant-numeric:tabular-nums;color:#f0f9f3;text-shadow:0 2px 16px #0b2420}
+.clock-date{position:absolute;inset:252px 54px auto;font-size:20px;color:#a6bebd}
+.clock-weather{position:absolute;top:312px;left:28px;right:28px;height:106px;display:grid;
+  grid-template-columns:74px minmax(0,1fr) 139px;align-items:center;column-gap:13px;padding:10px 16px 10px 12px;
+  background:#14282d;border:1px solid #30494c;border-radius:20px;text-align:left}
+.weather-art{display:grid;place-items:center;background:#1a343b;border-radius:15px;width:74px;height:74px;overflow:hidden}
+#clock-icon{width:64px;height:64px}
+#clock-icon g{transform-box:fill-box;transform-origin:center}
+#clock-second-hand{display:none;fill:currentColor}
+.device[data-clock-motion="true"] #clock-second-hand{display:block}
+.device[data-clock-motion="true"] .wx-cloud-front{animation:wx-front 5.4s steps(16,end) infinite alternate}
+.device[data-clock-motion="true"] .wx-cloud-back{animation:wx-back 7s steps(18,end) infinite alternate}
+.device[data-clock-motion="true"] .wx-sun-rays{animation:wx-turn 18s steps(48,end) infinite}
+.device[data-clock-motion="true"] .wx-drop{animation:wx-fall 1.55s steps(7,end) infinite}
+.device[data-clock-motion="true"] .wx-drop:nth-child(2){animation-delay:-.52s}
+.device[data-clock-motion="true"] .wx-drop:nth-child(3){animation-delay:-1.03s}
+.device[data-clock-motion="true"] .wx-mist{animation:wx-back 6s steps(13,end) infinite alternate}
+.device[data-clock-motion="true"] .wx-snow{animation:wx-snow 3s steps(12,end) infinite alternate}
+@keyframes wx-front{from{transform:translateX(-6px)}to{transform:translateX(6px)}}
+@keyframes wx-back{from{transform:translateX(6px)}to{transform:translateX(-6px)}}
+@keyframes wx-turn{to{transform:rotate(360deg)}}
+@keyframes wx-fall{0%{transform:translateY(-2px);opacity:.48}72%{opacity:1}100%{transform:translateY(6px);opacity:.18}}
+@keyframes wx-snow{from{transform:translate(-2px,-3px)}to{transform:translate(3px,3px)}}
+.weather-reading{min-width:0;display:grid;align-content:center;gap:3px;font-size:15px;
+  color:#c4dfdb;line-height:1.14}
+#clock-degrees{font-weight:650;font-size:32px;color:#eaf8f2;line-height:1.1}
+#clock-summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#clock-freshness{color:#a8bdba;font-size:11px}
+#clock-freshness:empty{display:none}
+.clock-metrics{margin:0;border-inline-start:1px solid #385456;padding:0 0 0 12px;display:grid;gap:8px;
+  color:#adc7c4;font-size:13px}
+.clock-metrics>div{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center}
+.clock-metrics dd{margin:0;color:#e3f3ed;font:600 18px/1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.clock-metrics .missing{color:#769699}
+.clock-weather[data-stale="true"] .clock-metrics dd{color:#b9c8c3}
+
+.music{inset:35px 30px 29px;height:auto;display:grid;grid-template-columns:140px minmax(0,1fr);
+  grid-template-rows:34px 69px 74px 58px 30px 15px 33px 54px;column-gap:18px;row-gap:0;align-content:start;color:#d8efe9}
+.music .eyebrow{grid-area:1/1/2/-1;text-align:left;padding:4px 2px}
+.m-cover{grid-area:2/1/4/2;position:relative;width:132px;height:132px;margin:0;align-self:center;
+  border:2px solid #557c79;border-radius:20px;
+  background:repeating-radial-gradient(circle at 48% 48%,#355c5a 0 10px,#234346 11px 13px,#204040 14px 16px);color:#c0ebe0;
+  box-shadow:0 9px 28px #000b}
+.m-cover img{position:absolute;inset:0}
+.m-title{grid-area:2/2/3/3;align-self:end;font-size:25px;line-height:1.23;color:#eef8f4;
+  text-align:left;overflow-wrap:anywhere;-webkit-line-clamp:2}
+.m-artist{grid-area:3/2/4/3;align-self:start;margin-top:8px;color:#a6bbba;line-height:1.3;text-align:left}
+.m-lyric-now{background:#142a2b;border:1px solid #28443f;border-radius:11px;min-height:33px;
+  grid-area:4/1/5/-1;align-self:center;display:grid;place-items:center;padding:5px 12px;min-height:44px}
+.m-lyric{min-height:unset;line-height:1.35;font-size:18px;color:#a6c4bf}
+.m-lyric[data-active="1"]{color:#b7f5df;font-weight:650}
+.m-lyric-next{grid-area:5/1/6/-1;height:24px;color:#8aafaa;font-size:15px;display:block;
+  text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.m-bar{grid-area:6/1/7/-1;height:5px;width:100%;background:#284144}
+.m-bar i{background:#9ae4cd}
+.m-time{grid-area:7/1/8/-1;width:100%;height:25px;font-variant-numeric:tabular-nums}
+.m-controls{grid-area:8/1/9/-1;justify-self:center;display:flex;justify-content:center;align-items:center;gap:12px;position:relative}
+.m-controls button{font-weight:650;font-size:17px;min-width:128px;min-height:44px;border-radius:24px;
+  background:#a1dfcc;color:#142f2c;border-color:#a1dfcc;touch-action:manipulation}
+.m-controls button:active{background:#70ad9f}
+.m-controls button:focus-visible{outline:2px solid #f4f5e1;outline-offset:3px}
+.m-controls .m-close{min-width:44px;width:44px;padding:0;color:#b4d4cf;background:#284347;border-color:#365652;
+  position:absolute;left:calc(100% + 11px);font-size:21px}
+.device[data-clock-night="true"] .clock{filter:saturate(.60)}
+@media (prefers-reduced-motion:reduce){#clock-icon *{animation:none!important}#clock-second-hand{display:none!important}}
+/* Leave the avatar clear of long subtitles, including both roles at once. */
+.emoji-wrap,#face{transition:top .2s ease,height .2s ease,transform .2s ease}
+.device:has(.chat>div:not(:empty)) .emoji-wrap{top:41px;height:225px}
+.device:has(.chat>div:not(:empty)) #face{transform:scale(.84)}
+@media (prefers-reduced-motion:reduce){.device,.device *{transition:none!important}}
+</style>
+</head>
+<body data-state="idle">
+<header>
+  <h1>小智设备模拟器 <span style="color:var(--dim);font-weight:400">ESP32-S3-Touch-AMOLED-2.16 · 480×480 方屏</span></h1>
+  <span class="sp"></span>
+  <span class="badge" id="b-conn">未连接</span>
+  <span class="badge" id="b-audio">音频 —</span>
+  <span class="badge" id="b-stat">TX 0 · RX 0</span>
+</header>
+<div id="banners"></div>
+<main>
+  <section>
+    <div class="device-holder">
+      <div class="device">
+        <div class="statusbar" id="st-text">待命</div>
+        <div class="icons"><span>WiFi</span><span id="batt">100%</span></div>
+        <div class="emoji-wrap"><canvas id="face" width="400" height="400"></canvas></div>
+        <section class="clock" id="clock" aria-label="待机时钟">
+          <svg class="clock-dial" viewBox="0 0 480 480" aria-hidden="true">
+            <path d="M48 56h384" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".53"/>
+            <g id="clock-second-hand">
+              <circle id="clock-second-trail" r="3" opacity=".42"/>
+              <circle r="10" opacity=".19"/>
+              <circle r="4.6"/>
+            </g>
+            <path d="M48 49v14m96-11v8m96-11v14m96-11v8m96-11v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span class="eyebrow">小 智 · 气 象</span><time class="clock-time" id="clock-time">--:--</time>
+          <div class="clock-date" id="clock-date"></div>
+          <div class="clock-weather" id="clock-weather">
+            <span class="weather-art"><svg id="clock-icon" viewBox="0 0 64 64" aria-hidden="true"></svg></span>
+            <span class="weather-reading"><span id="clock-degrees">—</span><span id="clock-summary">天气暂不可用</span><span id="clock-freshness"></span></span>
+            <dl class="clock-metrics">
+              <div><dt>体感</dt><dd class="missing" id="clock-feels">—</dd></div>
+              <div><dt>湿度</dt><dd class="missing" id="clock-humidity">—</dd></div>
+            </dl>
+          </div>
+        </section>
+        <div class="music" id="music" hidden>
+          <span id="m-status" class="eyebrow" role="status">正在播放</span>
+          <div class="m-cover" id="m-cover">♪<img id="m-cover-img" alt="" /></div>
+          <div class="m-title" id="m-title">—</div>
+          <div class="m-artist" id="m-artist">—</div>
+          <div class="m-lyric-now"><div class="m-lyric" id="m-lyric"></div></div>
+          <div class="m-lyric-next" id="m-lyric-next"></div>
+          <div class="m-bar"><i id="m-prog"></i></div>
+          <div class="m-time"><span id="m-cur">0:00</span><span id="m-dur">0:00</span></div>
+          <div class="m-controls">
+            <button id="m-toggle" type="button" aria-label="继续音乐">▶  继续</button>
+            <button class="m-close" id="m-close" type="button" title="关闭播放器" aria-label="关闭播放器">×</button>
+          </div>
+        </div>
+        <div class="chat">
+          <div id="chat-user"></div>
+          <div id="chat-assistant"></div>
+        </div>
+        <div id="mic-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="btn-wake">唤醒并开始聆听</button>
+      <button id="btn-stop">停止聆听</button>
+      <button id="btn-abort">打断播报</button>
+      <button id="btn-reconnect">重连</button>
+      <button id="btn-disconnect">断开</button>
+    </div>
+    <div class="card">
+      <h2>连接</h2>
+      <div class="kv"><span>会话</span><b id="m-session">—</b></div>
+      <div class="kv"><span>服务端</span><b id="m-server">—</b></div>
+      <div class="kv"><span>表情</span><b id="emo-name">neutral</b></div>
+      <div class="row" style="margin-top:8px">
+        <span style="color:var(--dim);font-size:12px">音量</span>
+        <input type="range" id="vol" min="0" max="1" step="0.05" value="0.9" />
+        <label class="chk"><input type="checkbox" id="auto-loop" checked />播报结束后自动继续聆听</label>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>模拟说话（不需要麦克风）</h2>
+      <div class="row">
+        <input type="text" id="txt" placeholder="输入一句话，直接当作用户语音送进整条链路…" />
+        <button id="btn-send">发送</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input type="file" id="file" accept="audio/*" />
+        <span class="hint" style="margin:0">用音频文件当麦克风输入（16 kHz 单声道重采样，60 ms 一帧）</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>表情测试（推送到所有已连接设备，含真机）</h2>
+      <div class="emo-grid" id="emo-grid"></div>
+      <div class="hint">服务端会向每台设备发 <code>{"type":"llm","emotion":"…"}</code>；对话过程中表情由服务端自动驱动（聆听=neutral、思考=thinking、播报=happy、识别到的情绪优先）。</div>
+    </div>
+
+    <div class="card">
+      <h2>Agent 运行状态（服务端内部事件）</h2>
+      <div class="kv"><span>阶段</span><b id="m-phase">—</b></div>
+      <div class="kv"><span>模型</span><b id="m-dsh">—</b></div>
+      <div class="kv"><span>人声</span><b id="m-vad">—</b></div>
+      <div class="kv"><span>延迟</span><b id="m-metrics">—</b></div>
+      <ul class="mini" id="tools"></ul>
+      <ul class="mini" id="subs"></ul>
+    </div>
+
+    <div class="card">
+      <h2>协议日志</h2>
+      <div class="row" style="margin-bottom:8px">
+        <label class="chk"><input type="checkbox" id="show-internal" checked />显示服务端内部事件</label>
+        <span class="sp" style="flex:1"></span>
+        <button id="btn-clear">清空</button>
+      </div>
+      <div id="log"></div>
+    </div>
+  </section>
+</main>
+
+<script src="/xiaozhi/face.js"></script>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  let token = qs.get("token") || "";
+  let cfg = null;
+  let ws = null;
+  let sessionId = "";
+  let state = "idle";
+  const hasEncoder = typeof window.AudioEncoder === "function";
+  const hasDecoder = typeof window.AudioDecoder === "function";
+  let audioMode = hasEncoder && hasDecoder ? "opus" : "pcm";
+  let micOn = false, sendAudio = false;
+  let capCtx = null, worklet = null, mediaStream = null, encoder = null, encTs = 0;
+  let playCtx = null, gain = null, decoder = null, decTs = 0, playNext = 0, sources = [];
+  let micBuf = [], micLen = 0;
+  let showInternal = true;
+  let face = null;
+  let lastSub = "";
+  let analyser = null, waveBuf = null, freqBuf = null;
+  const stats = { tx: 0, rx: 0, txBytes: 0, rxBytes: 0, decodedSec: 0 };
+  const turn = { frames: 0, sec: 0 };
+  const bars = [...document.querySelectorAll("#mic-bars i")];
+  const NOISY = new Set(["assistant.delta", "speech.sentence", "speech.start", "speech.stream_done",
+                        "speech.cancel", "vad.state", "input.partial", "audio.level"]);
+  const STATE_TEXT = { idle: "待命", thinking: "思考中", connecting: "连接中...", listening: "聆听中...", speaking: "说话中..." };
+
+  // ── helpers ────────────────────────────────────────────────────────────────
+  function log(dir, text, cls) {
+    const line = document.createElement("div");
+    line.className = "ln " + (cls || "");
+    const t = new Date();
+    const ts = t.toTimeString().slice(0, 8) + "." + String(t.getMilliseconds()).padStart(3, "0");
+    line.textContent = "[" + ts + "] " + dir + " " + text;
+    const box = $("log");
+    box.appendChild(line);
+    while (box.childElementCount > 400) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+  function banner(html, cls) {
+    $("banners").insertAdjacentHTML("beforeend", '<div class="banner ' + (cls || "") + '">' + html + "</div>");
+  }
+  function send(obj) {
+    if (!ws || ws.readyState !== 1) return false;
+    ws.send(JSON.stringify(obj));
+    log("TX", JSON.stringify(obj), "tx");
+    return true;
+  }
+  function sendBinary(u8) {
+    if (!ws || ws.readyState !== 1) return;
+    ws.send(u8);
+    stats.tx++; stats.txBytes += u8.byteLength;
+    if (stats.tx === 1 || stats.tx % 50 === 0) log("TX", "音频帧 #" + stats.tx + "（" + stats.txBytes + " B）", "aud");
+    refreshStats();
+  }
+  function refreshStats() {
+    $("b-stat").textContent = "TX " + stats.tx + " · RX " + stats.rx + " · 下行 " + stats.decodedSec.toFixed(1) + "s";
+  }
+  const panel = document.querySelector(".device");
+  let displayContext = null, clockSkewMs = 0, contextAt = 0, manualBrightness = 100;
+  let clockTimer = 0, fetchTimer = 0, previewUntil = 0, previewTimer = 0, meterFrame = 0;
+  const reducedClockMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let lastClockSecond = -1, lastClockDay = -1;
+  const dateFmt = new Intl.DateTimeFormat("zh-CN", {year:"numeric",month:"long",day:"numeric",weekday:"long",timeZone:"UTC"});
+  function applyContext(ctx) {
+    if (!ctx || !Number.isFinite(ctx.timestamp) || !Number.isFinite(ctx.timezone_offset)) return;
+    displayContext = ctx; contextAt = Date.now(); clockSkewMs = ctx.timestamp - contextAt;
+    refreshPanel();
+  }
+  const WEATHER_SHAPES = {
+    sun:'<g class="wx-sun-rays"><path d="M32 8v6m0 36v6M8 32h6m36 0h6M15 15l4 4m26 26 4 4m0-34-4 4M19 45l-4 4" stroke="#FFD486" stroke-width="3" stroke-linecap="round"/></g><circle cx="32" cy="32" r="12" fill="#FFD486"/><circle cx="28" cy="27" r="5" fill="#FFE4A9"/>',
+    moon:'<path d="M48 42a20 20 0 1 1-21-27c-5 17 6 28 21 27Z" fill="#D9DEB0"/><path d="M47 14v8m-4-4h8M54 28v4m-2-2h4" stroke="#C5DDD7" stroke-width="2" stroke-linecap="round"/>',
+    cloud:'<path d="M15 43a8 8 0 0 1-1-16 13 13 0 0 1 23-8 10 10 0 0 1 12 7 9 9 0 0 1-1 17Z" fill="currentColor"/>',
+    rain:'<g stroke="#7ACDEE" stroke-width="3.2" stroke-linecap="round"><path class="wx-drop" d="M22 46l-3 7"/><path class="wx-drop" d="M33 45l-3 7"/><path class="wx-drop" d="M44 45l-3 7"/></g>',
+    snow:'<path class="wx-snow" d="M19 48v9m-4-5h8m10-7v10m-5-5h10m10-4v9m-4-5h8" stroke="#DFF5FF" stroke-width="2" stroke-linecap="round"/>',
+    fog:'<path class="wx-mist" d="M13 44h38m-34 5h37m-43 5h32" stroke="#8FB1BF" stroke-width="2.8" stroke-linecap="round"/>',
+    thunder:'<path d="M34 38l-9 11h7l-3 9 12-13h-7l4-7Z" fill="#FFDC82"/>',
+    unknown:'<path d="M21 34h22" stroke="#78959A" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="32" r="21" stroke="#46646D" stroke-width="1.5" fill="none"/>'
+  };
+  function weatherKind(code) {
+    if (code === 0) return "clear";
+    if (code === 1 || code === 2) return "partly";
+    if (code === 3) return "cloudy";
+    if ([45,48].includes(code)) return "fog";
+    if ([71,73,75,77,85,86].includes(code)) return "snow";
+    if ([95,96,99].includes(code)) return "thunder";
+    if ((code>=51&&code<=57)||(code>=61&&code<=67)||(code>=80&&code<=82)) return "rain";
+    return "unknown";
+  }
+  function setClockText(id, text) {
+    const el=$(id);
+    if (el.textContent !== text) el.textContent = text;
+  }
+  function clockMetric(id, value, unit) {
+    const present=Number.isFinite(value);
+    setClockText(id, present ? value + unit : "—");
+    $(id).classList.toggle("missing", !present);
+  }
+  function drawClockSecond(second) {
+    if (lastClockSecond === second) return;
+    lastClockSecond = second;
+    const step=384/59;
+    $("clock-second-hand").setAttribute("transform", "translate(" + (48+step*second) + " 56)");
+    $("clock-second-trail").setAttribute("cx", -step*Math.min(second,2.3));
+  }
+  function renderWeather(w, age, night) {
+    const show = Boolean(w?.city && w.status !== "unavailable" && w.temp_c != null && age < 21600);
+    const kind = show ? weatherKind(w.weather_code) : "unknown";
+    const s=WEATHER_SHAPES, icon = $("clock-icon");
+    const key=kind + (night ? "-night" : "");
+    if (icon.dataset.key !== key) {
+      icon.dataset.key = key;
+      panel.dataset.weather = kind;
+      let layers = '<g class="wx-cloud-back" color="#789fae"><g transform="translate(17 -1) scale(.78)">'+
+          s.cloud+'</g></g><g class="wx-cloud-front" color="#c0dde1"><g transform="translate(-3 1) scale(.96)">'+s.cloud+'</g></g>';
+      const solar = night ? s.moon : s.sun;
+      const svg = kind === "clear" ? solar : kind === "partly" ?
+          '<g transform="translate(-3 -9) scale(.80)">'+solar+'</g>'+layers :
+          kind === "unknown" ? s.unknown : layers+(s[kind] || "");
+      icon.innerHTML = svg;
+    }
+    setClockText("clock-degrees", show ? w.temp_c + "°" : "—");
+    setClockText("clock-summary", !displayContext ? "天气暂不可用" : !w?.city ? "未设置天气城市" :
+        w.city + " · " + (show ? w.summary : "天气暂不可用"));
+    const stale=show && (age >= 1200 || w.status === "stale");
+    setClockText("clock-freshness", stale ? "上次更新" : "");
+    $("clock-weather").dataset.stale = String(stale);
+    clockMetric("clock-feels", show ? w.feels_like_c : null, "°");
+    clockMetric("clock-humidity", show ? w.humidity_pct : null, "%");
+  }
+
+  function refreshPanel() {
+    const now = Date.now();
+    const offset = displayContext ? displayContext.timezone_offset : -new Date().getTimezoneOffset();
+    const local = new Date(now + clockSkewMs + offset * 60000);
+    const h = local.getUTCHours(), min = local.getUTCMinutes();
+    const voice = state === "speaking" || state === "thinking" || (state === "listening" && !musicOn) || now < previewUntil;
+    const scene = voice ? "face" : musicOn ? "music" : "clock";
+    if (panel.dataset.scene !== scene) {
+      panel.dataset.scene = scene;
+      $("clock").hidden = scene !== "clock"; $("music").hidden = scene !== "music";
+      document.querySelector(".emoji-wrap").hidden = scene !== "face";
+    }
+    if (face) { if (scene === "face" && !document.hidden) face.start(); else face.stop(); }
+    if (scene === "face" && state === "speaking" && analyser && !document.hidden && !meterFrame) meterFrame = requestAnimationFrame(speechMeter);
+    const night = h >= (displayContext?.night_start ?? 23) || h < (displayContext?.night_end ?? 7);
+    if (panel.dataset.clockNight !== String(night)) panel.dataset.clockNight = String(night);
+    const motion=scene === "clock" && !night && !document.hidden && !reducedClockMotion.matches;
+    if (panel.dataset.clockMotion !== String(motion)) panel.dataset.clockMotion=String(motion);
+    const pct = scene === "clock" && night ? Math.min(manualBrightness, displayContext?.night_brightness ?? 10) : manualBrightness;
+    const brightness="brightness(" + pct / 100 + ")";
+    if (panel.style.filter !== brightness) panel.style.filter = brightness;
+    if (scene === "clock") {
+      const txt = String(h).padStart(2,"0") + ":" + String(min).padStart(2,"0");
+      setClockText("clock-time",txt);
+      const day=Math.floor(local.getTime()/86400000);
+      if (lastClockDay !== day) { lastClockDay=day;setClockText("clock-date",dateFmt.format(local)); }
+      if (motion) drawClockSecond(local.getUTCSeconds());
+      const w = displayContext?.weather, age = (w?.age_s ?? Infinity) + Math.max(0,now-contextAt)/1000;
+      renderWeather(w,age,night);
+    }
+    clearTimeout(clockTimer);
+    const tick=motion ? 1000 : 60000;
+    clockTimer = setTimeout(refreshPanel, tick + 18 - ((now + clockSkewMs) % tick));
+  }
+  async function pollStandby() {
+    clearTimeout(fetchTimer);
+    try {
+      const res = await fetch(withToken("/api/xiaozhi/standby"),{credentials:"same-origin",cache:"no-store"});
+      if (res.ok) applyContext(await res.json());
+    } catch (_) { /* keep the local clock and age the last report */ }
+    // Poll the lightweight LAN cache, not the external provider. This picks up console changes.
+    fetchTimer = setTimeout(pollStandby,60000);
+  }
+  function setState(s) {
+    state = s;
+    document.body.dataset.state = s;
+    $("st-text").textContent = STATE_TEXT[s] || s;
+    if (face) face.setMode(s === "speaking" ? "speaking" : (s === "listening" ? "listening" : "idle"));
+    applyMusicVolume();
+    refreshPanel();
+  }
+  function setConn(on) {
+    const b = $("b-conn");
+    b.textContent = on ? "已连接" : "未连接";
+    b.className = "badge " + (on ? "on" : "off");
+  }
+  function setChat(role, text) {
+    $(role === "user" ? "chat-user" : "chat-assistant").textContent = text || "";
+  }
+  function setEmotion(name, quiet) {
+    if (!name || !cfg) return;
+    if (face) face.setEmotion(name);
+    $("emo-name").textContent = name;
+    if (!quiet) log("RX", "llm emotion=" + name, "emo");
+  }
+  function resample(src, fromRate, toRate) {
+    if (fromRate === toRate) return src;
+    const n = Math.max(1, Math.round(src.length * toRate / fromRate));
+    const out = new Float32Array(n);
+    const ratio = fromRate / toRate;
+    for (let i = 0; i < n; i++) {
+      const x = i * ratio;
+      const i0 = Math.floor(x);
+      const fr = x - i0;
+      out[i] = (src[i0] || 0) * (1 - fr) + (src[i0 + 1] || 0) * fr;
+    }
+    return out;
+  }
+  function meter(frame) {
+    let sum = 0;
+    for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+    const level = Math.min(1, Math.sqrt(sum / frame.length) * 4);
+    if (face) face.setLevel(level);
+    for (const b of bars) b.style.height = Math.max(3, Math.round(level * 22 * (0.45 + 0.55 * Math.random()))) + "px";
+  }
+  function resetMeter() { for (const b of bars) b.style.height = "3px"; }
+
+  // ── WebSocket ──────────────────────────────────────────────────────────────
+  function connect() {
+    return new Promise((resolve, reject) => {
+      if (ws && ws.readyState === 1) { resolve(); return; }
+      if (!cfg) { reject(new Error("no config")); return; }
+      const url = cfg.ws_url + "?token=" + encodeURIComponent(cfg.token) + "&device_id=simulator";
+      log("··", "连接 " + url.replace(cfg.token, "***"));
+      setState("connecting");
+      const sock = new WebSocket(url);
+      sock.binaryType = "arraybuffer";
+      ws = sock;
+      sock.onopen = () => {
+        setConn(true);
+        send({ type: "hello", version: 1, features: { mcp: true, simulator: true }, transport: "websocket",
+               audio_params: { format: audioMode, sample_rate: 16000, channels: 1, frame_duration: 60 } });
+        resolve();
+      };
+      sock.onclose = () => {
+        if (ws === sock) { setConn(false); setState("idle"); stopMic(); }
+        log("··", "连接已关闭", "err");
+      };
+      sock.onerror = () => { log("··", "WebSocket 错误（检查端口/令牌/防火墙）", "err"); reject(new Error("ws error")); };
+      sock.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          let m; try { m = JSON.parse(ev.data); } catch { return; }
+          onText(m);
+        } else {
+          onBinary(ev.data);
+        }
+      };
+    });
+  }
+  function disconnect() {
+    stopMic();
+    flushPlayback();
+    stopMusic();
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    setConn(false); setState("idle");
+  }
+
+  // ── 设备 MCP 仿真：真机由固件提供工具，网页模拟器给一套等价的小工具 ──────────────
+  const SIM_TOOLS = [
+    { name: "self.audio_speaker.set_volume", description: "Set the audio speaker volume (0-100).",
+      inputSchema: { type: "object", properties: { volume: { type: "integer", minimum: 0, maximum: 100 } }, required: ["volume"] } },
+    { name: "self.screen.set_brightness", description: "Set the screen brightness (0-100).",
+      inputSchema: { type: "object", properties: { brightness: { type: "integer", minimum: 0, maximum: 100 } }, required: ["brightness"] } },
+    { name: "self.reboot", description: "Restart the device (user-only tool).", userOnly: true,
+      inputSchema: { type: "object", properties: {} } }
+  ];
+  function mcpReply(id, result) { send({ type: "mcp", payload: { jsonrpc: "2.0", id: id, result: result } }); }
+  function mcpError(id, code, message) { send({ type: "mcp", payload: { jsonrpc: "2.0", id: id, error: { code: code, message: message } } }); }
+  function onMcp(p) {
+    if (!p || typeof p !== "object") return;
+    const id = p.id, method = p.method || "", params = p.params || {};
+    if (method === "server/discover") {
+      mcpReply(id, { resultType: "complete", supportedVersions: ["2026-07-28", "2024-11-05"],
+        capabilities: { tools: {} }, ttlMs: 60000, cacheScope: "private",
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "xiaozhi-web-simulator", version: "1.0" } } });
+    } else if (method === "initialize") {
+      mcpReply(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} },
+        serverInfo: { name: "xiaozhi-web-simulator", version: "1.0" } });
+    } else if (method === "tools/list") {
+      mcpReply(id, { resultType: "complete", tools: SIM_TOOLS.filter((t) => params.withUserTools || !t.userOnly) });
+    } else if (method === "tools/call") {
+      const name = params.name || "";
+      if (!SIM_TOOLS.some((t) => t.name === name)) { mcpError(id, -32602, "unknown tool: " + name); return; }
+      let text;
+      try { text = simCallTool(name, params.arguments || {}); } catch (e) { text = "error: " + e.message; }
+      mcpReply(id, { resultType: "complete", content: [{ type: "text", text: text }], isError: text.indexOf("error") === 0 });
+    } else if (id !== undefined && id !== null) {
+      mcpError(id, -32601, "method not found: " + method);
+    }
+  }
+  function simCallTool(name, a) {
+    if (name === "self.audio_speaker.set_volume") {
+      const v = Math.max(0, Math.min(100, Math.round(Number(a.volume) || 0)));
+      $("vol").value = String(v / 100);
+      if (gain) gain.gain.value = v / 100;
+      applyMusicVolume();
+      log("··", "MCP 音量 → " + v, "ok");
+      return "true";
+    }
+    if (name === "self.screen.set_brightness") {
+      const b = Math.max(0, Math.min(100, Math.round(Number(a.brightness) || 0)));
+      manualBrightness = b; refreshPanel();
+      log("··", "MCP 屏幕亮度 → " + b, "ok");
+      return "true";
+    }
+    if (name === "self.reboot") {
+      log("··", "MCP 重启设备（模拟器：1 秒后重连）", "ok");
+      setTimeout(() => { disconnect(); setTimeout(() => { connect().catch(() => {}); }, 600); }, 1000);
+      return "true";
+    }
+    return "error: unsupported tool";
+  }
+
+  // The control operates on the current HTMLAudioElement, not on a simulated play flag.
+  let musicAudio = null, musicQueue = [], musicIndex = 0, musicLyrics = [], musicOn = false;
+  let musicErrTimer = 0, musicEpoch = 0, lyricAbort = null, lyricPending = false, metadataDuration = 0;
+  function withToken(path) {
+    if (!path) return "";
+    try {
+      const url = new URL(path,location.origin);
+      if (url.origin !== location.origin || url.username || url.password) return "";
+      if (token) url.searchParams.set("token",token);
+      return url.href;
+    } catch (_) { return ""; }
+  }
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+  }
+  function showMusic(on) {
+    musicOn = on;
+    refreshPanel();
+    document.body.dataset.music = on ? "1" : "0";
+  }
+  function applyMusicVolume() {
+    if (!musicAudio) return;
+    const base = Number($("vol").value);
+    musicAudio.volume = Math.max(0, Math.min(1, base * (state === "speaking" ? 0.3 : 1)));
+  }
+  function setMusicStatus(label, phase) {
+    $("m-status").textContent = label;
+    $("music").dataset.playback = phase;
+    const button = $("m-toggle");
+    button.disabled = !musicAudio;
+    button.textContent = musicAudio && !musicAudio.paused ? "Ⅱ  暂停" : "▶  继续";
+    button.setAttribute("aria-label", musicAudio && !musicAudio.paused ? "暂停音乐" : "继续音乐");
+  }
+  function renderMusicPosition() {
+    if (!musicAudio) return;
+    const secs = Math.max(0, musicAudio.currentTime || 0);
+    const dur = Number.isFinite(musicAudio.duration) && musicAudio.duration > 0 ? musicAudio.duration : metadataDuration;
+    $("m-prog").style.width = (dur ? Math.min(100, (secs / dur) * 100) : 0) + "%";
+    $("m-cur").textContent = fmtTime(secs);
+    $("m-dur").textContent = dur ? fmtTime(dur) : "—";
+    let lo = 0, hi = musicLyrics.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (musicLyrics[mid].t <= secs + 0.07) lo = mid + 1; else hi = mid;
+    }
+    const current = musicLyrics[lo - 1]?.text;
+    $("m-lyric").textContent = current || (lyricPending ? "正在读取歌词" : musicLyrics.length ? "等待首句" : "暂无同步歌词");
+    $("m-lyric").dataset.active = current ? "1" : "0";
+    $("m-lyric-next").textContent = musicLyrics[lo]?.text || "";
+  }
+  function setCover(path, epoch) {
+    const box = $("m-cover"), img = document.createElement("img");
+    img.alt = ""; img.id = "m-cover-img";
+    box.classList.remove("has-img");
+    $("m-cover-img").replaceWith(img);
+    const src = withToken(path);
+    if (!src) return;
+    img.onload = () => { if (epoch === musicEpoch) box.classList.add("has-img"); };
+    img.onerror = () => { if (epoch === musicEpoch) box.classList.remove("has-img"); };
+    img.src = src;
+  }
+  async function loadLyrics(track, epoch) {
+    const url = withToken(track.lyrics_url);
+    if (!url) return;
+    const aborter = lyricAbort = new AbortController();
+    lyricPending = true;
+    renderMusicPosition();
+    try {
+      const response = await fetch(url,{signal:aborter.signal,credentials:"same-origin"});
+      const data = response.ok ? await response.json() : null;
+      if (epoch !== musicEpoch || !Array.isArray(data?.lines) || !data.ok) return;
+      musicLyrics = data.lines.slice(0,400)
+        .map(l=>({t:Number(l.time_sec ?? l.t),text:String(l.text || "").trim()}))
+        .filter(l=>l.text && Number.isFinite(l.t) && l.t>=0)
+        .sort((a,b)=>a.t-b.t);
+    } catch (_) {} finally {
+      if (epoch === musicEpoch) { lyricPending = false; renderMusicPosition(); }
+    }
+  }
+  function detachMusic() {
+    const epoch = ++musicEpoch;
+    clearTimeout(musicErrTimer);
+    lyricAbort?.abort(); lyricAbort = null;
+    musicLyrics = []; lyricPending = false;
+    const old = musicAudio;
+    musicAudio = null;
+    if (old) { old.pause(); old.removeAttribute?.("src"); old.load?.(); }
+    return epoch;
+  }
+  async function resumeMusic(a = musicAudio) {
+    if (!a || a !== musicAudio) return;
+    try {
+      await a.play();
+      if (a === musicAudio && !a.paused) setMusicStatus("正在播放","playing");
+    } catch (e) {
+      if (a === musicAudio && a.paused) setMusicStatus("点按继续播放","paused");
+    }
+  }
+  function playTrack(i) {
+    if (!musicQueue.length) return;
+    const epoch = detachMusic();
+    musicIndex = ((i % musicQueue.length) + musicQueue.length) % musicQueue.length;
+    const tr = musicQueue[musicIndex];
+    const src = withToken(tr.stream_url);
+    if (!src) { musicError({message:"音源不可用"}); return; }
+    const a = musicAudio = new Audio();
+    a.preload = "auto";
+    const current = () => a === musicAudio && epoch === musicEpoch;
+    a.addEventListener("playing",()=>{ if (current()) setMusicStatus("正在播放","playing"); });
+    a.addEventListener("waiting",()=>{ if (current() && !a.paused) setMusicStatus("正在缓冲","loading"); });
+    a.addEventListener("pause",()=>{ if (current() && !a.ended) setMusicStatus("播放已暂停","paused"); });
+    a.addEventListener("timeupdate",()=>{ if (current()) renderMusicPosition(); });
+    a.addEventListener("durationchange",()=>{ if (current()) renderMusicPosition(); });
+    a.addEventListener("ended",()=>{ if (!current()) return; if (musicQueue.length>1) playTrack(musicIndex+1); else stopMusic(); });
+    a.addEventListener("error",()=>{ if (current()) musicError({message:"音源不可用"}); });
+    $("m-title").textContent = tr.title || "未知歌曲";
+    $("m-artist").textContent = (tr.artist || "未知歌手") + (tr.album ? " · " + tr.album : "");
+    metadataDuration = Number(tr.duration_sec) || 0;
+    // Older servers only include cover_url; a new bridge always supplies its scoped art_url.
+    setCover(tr.art_url ?? tr.cover_url,epoch);
+    setMusicStatus("正在缓冲","loading");
+    showMusic(true);
+    a.src = src;
+    renderMusicPosition();
+    loadLyrics(tr,epoch);
+    applyMusicVolume();
+    resumeMusic(a);
+  }
+  function stopMusic() {
+    detachMusic();
+    setCover("",musicEpoch);
+    showMusic(false);
+  }
+  function musicLoading(m) {
+    const epoch = detachMusic();
+    musicQueue = [];
+    $("m-title").textContent = "正在查找「" + (m.query || "") + "」";
+    $("m-artist").textContent = "解析音源";
+    $("m-lyric").textContent = "—";
+    $("m-lyric").dataset.active = "0";
+    $("m-lyric-next").textContent = "";
+    $("m-prog").style.width = "0%";
+    $("m-cur").textContent = "0:00";
+    $("m-dur").textContent = "—";
+    setCover("",epoch);
+    setMusicStatus("正在查找","loading");
+    showMusic(true);
+  }
+  function musicPlay(m) {
+    if (!Array.isArray(m.tracks) || !m.tracks.length) { musicError({message:"没有可播放的曲目"}); return; }
+    musicQueue = m.tracks;
+    playTrack(0);
+  }
+  function musicControl(action) {
+    const a = musicAudio;
+    if (action === "pause" && a) {
+      a.pause();
+      if (a.paused) setMusicStatus("播放已暂停","paused");
+    } else if (action === "play" || action === "resume") {
+      if (a) resumeMusic(a);
+      else if (musicQueue.length) playTrack(musicIndex);
+    } else if (action === "stop") {
+      stopMusic();
+    } else if (action === "next" && musicQueue.length) {
+      playTrack(musicIndex + 1);
+    } else if (action === "previous" && musicQueue.length) {
+      playTrack(musicIndex - 1);
+    }
+  }
+  function musicError(m) {
+    const epoch = detachMusic();
+    $("m-title").textContent = "音乐播放失败";
+    $("m-artist").textContent = m.message || "未找到可播音源";
+    $("m-lyric").textContent = "";
+    $("m-lyric").dataset.active = "0";
+    $("m-lyric-next").textContent = "";
+    $("m-prog").style.width = "0%";
+    setCover("",epoch);
+    setMusicStatus("无法播放","error");
+    showMusic(true);
+    log("··", "music.error " + (m.message || ""), "err");
+    musicErrTimer = setTimeout(() => { if (epoch === musicEpoch) stopMusic(); },3200);
+  }
+
+  function onText(m) {
+    const t = m.type;
+    if (t === "hello") {
+      sessionId = m.session_id || "";
+      $("m-session").textContent = sessionId || "—";
+      $("m-server").textContent = cfg.ws_url;
+      log("RX", "hello session=" + sessionId + " audio=" + JSON.stringify(m.audio_params || {}), "rx");
+      if (state === "connecting") setState(micOn ? "listening" : "idle");
+      return;
+    }
+    if (t === "stt") { setChat("user", m.text); log("RX", "stt " + m.text, "rx"); return; }
+    if (t === "llm") { setEmotion(m.emotion); return; }
+    if (t === "tts") {
+      if (m.state === "start") {
+        setState("speaking");
+        sendAudio = false;               // 真机在说话态会关闭麦克风，模拟器照做
+        resetMeter();
+        turn.frames = 0;
+        turn.sec = 0;
+        lastSub = "";
+        log("RX", "tts start", "rx");
+      } else if (m.state === "sentence_start") {
+        // 服务端按音频进度分多次推同一条字幕（文字越来越长），只在换句时记一条日志
+        const grew = lastSub && m.text.length > lastSub.length && m.text.indexOf(lastSub) === 0;
+        setChat("assistant", m.text);
+        if (!grew) log("RX", "tts sentence_start " + m.text, "rx");
+        lastSub = m.text;
+      } else if (m.state === "stop") {
+        log("RX", "tts stop（本次下行 " + turn.frames + " 帧 / " + turn.sec.toFixed(1) + " 秒已解码播放）", "rx");
+        if ($("auto-loop").checked && micOn) { setState("listening"); sendAudio = true; }
+        else { setState("idle"); sendAudio = false; }
+      }
+      return;
+    }
+    if (t === "mcp") { onMcp(m.payload); return; }
+    if (t === "music.loading") { musicLoading(m); return; }
+    if (t === "music.play") { musicPlay(m); return; }
+    if (t === "music.control") { musicControl(m.action); return; }
+    if (t === "music.error") { musicError(m); return; }
+    if (t === "music.notice") { log("RX", "music.notice " + (m.message || ""), "rx"); return; }
+    if (t === "va.event") { onInternal(m.event || {}); return; }
+    log("RX", JSON.stringify(m), "rx");
+  }
+
+  function onInternal(ev) {
+    const t = ev.type;
+    // 音乐事件走内部事件通道（服务端对模拟器统一包成 va.event）
+    if (t === "music.loading") { musicLoading(ev); return; }
+    if (t === "music.play") { musicPlay(ev); return; }
+    if (t === "music.control") { musicControl(ev.action); return; }
+    if (t === "music.error") { musicError(ev); return; }
+    if (t === "music.notice") { log("EV", "music.notice " + (ev.message || ""), "ev"); return; }
+    if (t === "assistant.thinking") { $("m-phase").textContent = "思考中"; if (state !== "speaking") setState("thinking"); }
+    else if (t === "assistant.start") $("m-phase").textContent = "生成回复";
+    else if (t === "assistant.done") { $("m-phase").textContent = "回复完成"; if (state === "thinking") setState(micOn ? "listening" : "idle"); }
+    else if (t === "tool.event") addTool(ev);
+    else if (t === "shadow.update") renderSub(ev.job || {});
+    else if (t === "metrics") $("m-metrics").textContent =
+      "ASR " + ev.asr_ms + "ms · LLM " + ev.llm_ttft_ms + "ms · TTS " + ev.tts_ttfa_ms + "ms · 总 " + ev.total_ttfa_ms + "ms";
+    else if (t === "input.ignored") $("m-phase").textContent = "已忽略：" + (ev.reason === "jev_ignore" ? "非对话语音" : "噪声");
+    else if (t === "input.finalized") $("m-phase").textContent = "识别完成" + (ev.speaker ? "（" + ev.speaker + "）" : "");
+    else if (t === "vad.state") $("m-vad").textContent = ev.speaking ? "检测到人声" : "静音";
+    else if (t === "dsh.session") $("m-dsh").textContent = (ev.model || "") + " · " + (ev.tools_count || 0) + " 工具";
+    else if (t === "timer.created") addTool({ phase: "timer", name: "定时器", arguments: ev.label + " " + ev.seconds + "s" });
+    else if (t === "error") { if (state === "thinking") setState(micOn ? "listening" : "idle"); $("m-phase").textContent = "出错"; log("EV", "error " + ev.message, "err"); }
+    if (showInternal && !NOISY.has(t) && t !== "error") log("EV", JSON.stringify(ev).slice(0, 320), "ev");
+  }
+  function addTool(ev) {
+    const li = document.createElement("li");
+    const name = ev.name || ev.phase || "tool";
+    const detail = ev.phase === "result" ? (ev.output || "") : (ev.arguments || "");
+    li.innerHTML = "<b>" + (ev.phase === "result" ? "✔ " : "→ ") + escapeHtml(name) + "</b> " + escapeHtml(String(detail).slice(0, 160));
+    const ul = $("tools");
+    ul.insertBefore(li, ul.firstChild);
+    while (ul.childElementCount > 12) ul.removeChild(ul.lastChild);
+  }
+  function renderSub(job) {
+    const id = job.id || job.job_id || "?";
+    let li = document.querySelector('#subs li[data-id="' + CSS.escape(String(id)) + '"]');
+    if (!li) {
+      li = document.createElement("li");
+      li.dataset.id = String(id);
+      $("subs").insertBefore(li, $("subs").firstChild);
+    }
+    li.innerHTML = "<b>影子代理 " + escapeHtml(String(job.label || id)) + "</b> " + escapeHtml(String(job.state || ""));
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+  // ── 麦克风 → Opus/PCM ─────────────────────────────────────────────────────
+  function initEncoder() {
+    if (encoder) { try { encoder.close(); } catch {} }
+    encoder = new AudioEncoder({
+      output: (chunk) => {
+        const u8 = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(u8);
+        if (sendAudio) sendBinary(u8);
+      },
+      error: (e) => log("··", "Opus 编码错误：" + e.message, "err"),
+    });
+    const base = { codec: "opus", sampleRate: 16000, numberOfChannels: 1, bitrate: 24000 };
+    // frameDuration 的单位是微秒：60 ms 一帧，和设备固件一致
+    try { encoder.configure(Object.assign({ opus: { frameDuration: 60000 } }, base)); }
+    catch { try { encoder.configure(base); } catch (e) { log("··", "Opus 配置失败：" + e.message, "err"); } }
+    encTs = 0;
+  }
+  async function startMic() {
+    if (micOn) { sendAudio = true; return true; }
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+    } catch (e) {
+      log("··", "麦克风不可用：" + e.message + "（可用「文本模拟」或「音频文件」测试）", "err");
+      return false;
+    }
+    capCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    await capCtx.resume();
+    const src = capCtx.createMediaStreamSource(mediaStream);
+    const code = [
+      "class XZCapture extends AudioWorkletProcessor {",
+      "  constructor(){ super(); this.buf=[]; this.n=0; }",
+      "  process(inputs){",
+      "    const ch = inputs[0] && inputs[0][0];",
+      "    if (ch) { this.buf.push(new Float32Array(ch)); this.n += ch.length;",
+      "      if (this.n >= 512) { const out = new Float32Array(this.n); let o = 0;",
+      "        for (const b of this.buf) { out.set(b, o); o += b.length; }",
+      "        this.buf = []; this.n = 0; this.port.postMessage(out); } }",
+      "    return true;",
+      "  }",
+      "}",
+      "registerProcessor('xz-capture', XZCapture);",
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
+    await capCtx.audioWorklet.addModule(url);
+    worklet = new AudioWorkletNode(capCtx, "xz-capture");
+    worklet.port.onmessage = (e) => onMicChunk(e.data);
+    src.connect(worklet);
+    if (audioMode === "opus") initEncoder();
+    micOn = true; sendAudio = true;
+    $("btn-wake").textContent = "聆听中…";
+    return true;
+  }
+  function stopMic() {
+    sendAudio = false; micOn = false;
+    try { worklet && worklet.disconnect(); } catch {}
+    try { mediaStream && mediaStream.getTracks().forEach((t) => t.stop()); } catch {}
+    try { capCtx && capCtx.close(); } catch {}
+    worklet = null; mediaStream = null; capCtx = null; micBuf = []; micLen = 0;
+    $("btn-wake").textContent = "唤醒并开始聆听";
+    resetMeter();
+  }
+  function onMicChunk(f32) {
+    const data = capCtx && capCtx.sampleRate !== 16000 ? resample(f32, capCtx.sampleRate, 16000) : f32;
+    micBuf.push(data); micLen += data.length;
+    while (micLen >= 960) {
+      const frame = new Float32Array(960);
+      let filled = 0;
+      while (filled < 960) {
+        const b = micBuf[0];
+        const take = Math.min(960 - filled, b.length);
+        frame.set(b.subarray(0, take), filled);
+        filled += take;
+        if (take === b.length) micBuf.shift(); else micBuf[0] = b.subarray(take);
+      }
+      micLen -= 960;
+      feedFrame(frame);
+    }
+  }
+  function feedFrame(frame) {
+    meter(frame);
+    if (!sendAudio || !ws || ws.readyState !== 1) return;
+    if (audioMode === "opus" && encoder) {
+      try {
+        const ad = new AudioData({ format: "f32-planar", sampleRate: 16000, numberOfFrames: frame.length,
+                                  numberOfChannels: 1, timestamp: encTs, data: frame });
+        encoder.encode(ad);
+        ad.close();
+        encTs += frame.length * 1e6 / 16000;
+      } catch (e) { log("··", "编码失败：" + e.message, "err"); }
+    } else {
+      const i16 = new Int16Array(frame.length);
+      for (let i = 0; i < frame.length; i++) {
+        const v = Math.max(-1, Math.min(1, frame[i]));
+        i16[i] = v < 0 ? v * 32768 : v * 32767;
+      }
+      sendBinary(new Uint8Array(i16.buffer));
+    }
+  }
+
+  // ── 下行 Opus/PCM → 扬声器 ────────────────────────────────────────────────
+  function ensurePlayback() {
+    if (playCtx) { if (playCtx.state === "suspended") playCtx.resume(); return; }
+    playCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    gain = playCtx.createGain();
+    gain.gain.value = Number($("vol").value) || 0.9;
+    gain.connect(playCtx.destination);
+    analyser = playCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.5;
+    gain.connect(analyser);
+    waveBuf = new Uint8Array(analyser.fftSize);
+    freqBuf = new Uint8Array(analyser.frequencyBinCount);
+    refreshPanel();
+    if (audioMode === "opus") {
+      decoder = new AudioDecoder({
+        output: (ad) => {
+          const f32 = new Float32Array(ad.numberOfFrames);
+          ad.copyTo(f32, { planeIndex: 0 });
+          const rate = ad.sampleRate;
+          ad.close();
+          playFloat(f32, rate);
+        },
+        error: (e) => log("··", "Opus 解码错误：" + e.message, "err"),
+      });
+      decoder.configure({ codec: "opus", sampleRate: 24000, numberOfChannels: 1 });
+    }
+  }
+  function playFloat(f32, rate) {
+    if (!playCtx) return;
+    const data = rate === playCtx.sampleRate ? f32 : resample(f32, rate, playCtx.sampleRate);
+    const buf = playCtx.createBuffer(1, data.length, playCtx.sampleRate);
+    buf.copyToChannel(data, 0);
+    const src = playCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(gain);
+    const now = playCtx.currentTime;
+    if (playNext < now + 0.01) playNext = now + 0.03;
+    src.start(playNext);
+    playNext += buf.duration;
+    stats.decodedSec += buf.duration;
+    turn.frames += 1;
+    turn.sec += buf.duration;
+    sources.push(src);
+    src.onended = () => { const i = sources.indexOf(src); if (i >= 0) sources.splice(i, 1); };
+  }
+  // 说话口型：每帧读取正在播放的音频（波形包络 + 频谱），驱动嘴的开合与圆拢
+  let loudRef = 0.2, meterTs = performance.now();
+  function speechMeter() {
+    meterFrame = 0;
+    if (!face || document.hidden || state !== "speaking" || panel.dataset.scene !== "face") return;
+    meterFrame = requestAnimationFrame(speechMeter);
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - meterTs) / 1000);
+    meterTs = now;
+    if (state === "speaking" && analyser) {
+      analyser.getByteTimeDomainData(waveBuf);
+      let sum = 0;
+      for (let i = 0; i < waveBuf.length; i++) { const v = (waveBuf[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / waveBuf.length);
+      analyser.getByteFrequencyData(freqBuf);
+      let low = 0, high = 0;
+      for (let i = 3; i < 22; i++) low += freqBuf[i];        // ≈70–490 Hz
+      for (let i = 30; i < 108; i++) high += freqBuf[i];     // ≈700–2500 Hz
+      low /= 19 * 255;
+      high /= 78 * 255;
+      // 自适应响度参考：跟随近期峰值缓慢回落，避免不同音量的声音把嘴顶到最大
+      loudRef = rms > loudRef ? Math.min(0.5, rms) : Math.max(0.1, loudRef - 0.06 * dt);
+      face.setLevel(rms < 0.012 ? 0 : Math.min(1, Math.pow(rms / loudRef, 0.85)));
+      // 圆拢度按实测分布校准：低频占比高（o/u）→ 圆，高频占比高（a/i）→ 扁；静音时不更新
+      const ratio = high / (low + 0.02);
+      const r = rms > 0.02 ? Math.max(0, Math.min(1, (0.95 - ratio) / 0.4)) : 0;
+      face.setRound(r);
+      window.__xzRaw = { rms: rms, low: low, high: high, round: r };
+    } else if (state !== "listening") {
+      face.setLevel(0);
+    }
+  }
+
+  function flushPlayback() {
+    for (const s of sources) { try { s.stop(); } catch {} }
+    sources = [];
+    playNext = 0;
+    if (decoder) {
+      try { decoder.reset(); decoder.configure({ codec: "opus", sampleRate: 24000, numberOfChannels: 1 }); } catch {}
+    }
+  }
+  function onBinary(buf) {
+    stats.rx++; stats.rxBytes += buf.byteLength;
+    if (stats.rx === 1 || stats.rx % 50 === 0) log("RX", "音频帧 #" + stats.rx + "（" + stats.rxBytes + " B）", "aud");
+    refreshStats();
+    if (state !== "speaking") return;   // 真机在聆听态会丢弃下行音频
+    ensurePlayback();
+    if (audioMode === "opus" && decoder) {
+      try {
+        decoder.decode(new EncodedAudioChunk({ type: "key", data: new Uint8Array(buf), timestamp: decTs }));
+        decTs += 60000;
+      } catch (e) { log("··", "解码失败：" + e.message, "err"); }
+    } else {
+      const i16 = new Int16Array(buf);
+      const f32 = new Float32Array(i16.length);
+      for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+      playFloat(f32, 24000);
+    }
+  }
+
+  // ── 交互 ───────────────────────────────────────────────────────────────────
+  async function wake() {
+    ensurePlayback();
+    try { await connect(); } catch { return; }
+    send({ type: "listen", state: "detect", text: "你好小智" });
+    send({ type: "listen", state: "start", mode: "auto" });
+    setState("listening");
+    await startMic();
+  }
+  function stopListening() {
+    send({ type: "listen", state: "stop", mode: "auto" });
+    stopMic();
+    if (state === "listening") setState("idle");
+  }
+  function abortSpeech() {
+    send({ type: "abort", reason: "user_interrupt" });
+    flushPlayback();
+    if (micOn) { setState("listening"); sendAudio = true; } else { setState("idle"); sendAudio = false; }
+  }
+  function sendText() {
+    const text = $("txt").value.trim();
+    if (!text) return;
+    ensurePlayback();
+    connect().then(() => {
+      setChat("user", text);
+      send({ type: "sim.text", text });
+      $("txt").value = "";
+    }).catch(() => {});
+  }
+  async function pushEmotion(name) {
+    clearTimeout(previewTimer); previewUntil = Date.now() + 2200;
+    setEmotion(name,true); refreshPanel();
+    previewTimer = setTimeout(refreshPanel,2220);
+    try {
+      const r = await fetch("/api/xiaozhi/emoji" + (token ? "?token=" + encodeURIComponent(token) : ""), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emotion: name }), credentials: "same-origin",
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || ("HTTP " + r.status));
+      log("··", "已推送表情 " + name + " → " + j.devices + " 台设备", "emo");
+    } catch (e) { log("··", "推送表情失败：" + e.message, "err"); }
+  }
+  async function playFile(file) {
+    ensurePlayback();
+    try { await connect(); } catch { return; }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    let mono;
+    try {
+      const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+      const ch0 = buf.getChannelData(0);
+      mono = buf.numberOfChannels > 1 ? mixMono(buf) : new Float32Array(ch0);
+    } catch (e) {
+      log("··", "音频文件解码失败：" + e.message, "err");
+      try { await ctx.close(); } catch {}
+      return;
+    }
+    const data = ctx.sampleRate === 16000 ? mono : resample(mono, ctx.sampleRate, 16000);
+    try { await ctx.close(); } catch {}
+    send({ type: "listen", state: "detect", text: "你好小智" });
+    send({ type: "listen", state: "start", mode: "auto" });
+    setState("listening");
+    sendAudio = true;
+    if (audioMode === "opus" && !encoder) initEncoder();
+    const frames = Math.floor(data.length / 960);
+    const t0 = performance.now();
+    for (let i = 0; i < frames; i++) {
+      const wait = t0 + i * 60 - performance.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (state !== "listening") { log("··", "文件播送被打断", "err"); return; }
+      feedFrame(data.subarray(i * 960, (i + 1) * 960));
+    }
+    log("··", "音频文件已发送：" + frames + " 帧（" + (frames * 0.06).toFixed(1) + " 秒）", "ok");
+  }
+  function mixMono(buf) {
+    const out = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < out.length; i++) out[i] += d[i] / buf.numberOfChannels;
+    }
+    return out;
+  }
+
+  function fit() {
+    // The column can be substantially narrower than the viewport in two-column mode.
+    const width = panel.closest("main > section").clientWidth;
+    const avail = Math.max(1, Math.min(480, width - 32));
+    document.documentElement.style.setProperty("--scale", avail / 480);
+  }
+
+  async function init() {
+    fit(); refreshPanel();
+    document.addEventListener("visibilitychange", refreshPanel);
+    reducedClockMotion.addEventListener?.("change", refreshPanel);
+    window.addEventListener("resize", fit);
+    if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(panel.closest("main > section"));
+    $("b-audio").textContent = "音频 " + audioMode.toUpperCase() + (audioMode === "opus" ? "（WebCodecs）" : "（PCM 回退）");
+    try {
+      const r = await fetch("/api/xiaozhi/config" + (token ? "?token=" + encodeURIComponent(token) : ""), { credentials: "same-origin" });
+      if (!r.ok) throw new Error("HTTP " + r.status + "（需要在小智端口用 ?token=… 打开）");
+      cfg = await r.json();
+    } catch (e) {
+      banner("无法读取服务端配置：" + escapeHtml(e.message), "err");
+      return;
+    }
+    token = cfg.token;
+    applyContext(cfg.standby);
+    fetchTimer = setTimeout(pollStandby, cfg.standby?.weather?.status === "fresh" ? 60000 : 15000);
+    if (window.XiaoZhiFace) {
+      face = window.XiaoZhiFace.create($("face"), {pixelSize:266});
+      refreshPanel();
+      window.__xzFace = face;   // 调试句柄：控制台里可直接调 face.setEmotion("laughing") 等
+    } else {
+      banner("表情渲染器未加载（/xiaozhi/face.js），屏幕表情不可用。", "err");
+    }
+    if (location.protocol === "https:" && cfg.ws_url.startsWith("ws://")) {
+      banner("当前页面是 HTTPS，浏览器禁止连接明文 WebSocket。请改用 <code>" +
+             escapeHtml("http://" + location.hostname + ":" + cfg.port + "/xiaozhi/sim?token=" + cfg.token) + "</code> 打开模拟器。", "err");
+    }
+    if (cfg.strict_devices && cfg.devices && !cfg.devices.includes("simulator")) {
+      banner("服务端设备白名单未包含 <code>simulator</code>，模拟器可能无法引导（可在 .xiaozhi_devices 中添加）。", "");
+    }
+    // 表情按钮 + 预加载
+    const grid = $("emo-grid");
+    for (const name of cfg.emotions) {
+      const b = document.createElement("button");
+      b.innerHTML = '<canvas width="400" height="400"></canvas>' + name;
+      b.onclick = () => pushEmotion(name);
+      grid.appendChild(b);
+      if (window.XiaoZhiFace) window.XiaoZhiFace.renderStatic(b.querySelector("canvas"), name, {pixelSize:40});
+    }
+    setEmotion("neutral", true);
+
+    $("btn-wake").onclick = wake;
+    $("btn-stop").onclick = stopListening;
+    $("btn-abort").onclick = abortSpeech;
+    $("btn-reconnect").onclick = () => { disconnect(); setTimeout(() => connect().catch(() => {}), 200); };
+    $("btn-disconnect").onclick = disconnect;
+    $("btn-send").onclick = sendText;
+    $("txt").addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+    $("file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) playFile(f); });
+    $("file").addEventListener("click", (e) => { e.target.value = ""; });   // 允许重复选择同一个文件
+    $("vol").addEventListener("input", () => { if (gain) gain.gain.value = Number($("vol").value); applyMusicVolume(); });
+    $("m-toggle").onclick = () => { if (musicAudio) musicControl(musicAudio.paused ? "resume" : "pause"); };
+    $("m-close").onclick = stopMusic;
+    $("show-internal").addEventListener("change", (e) => { showInternal = e.target.checked; });
+    $("btn-clear").onclick = () => { $("log").textContent = ""; };
+    window.addEventListener("beforeunload", () => { try { ws && ws.close(); } catch {} try { face && face.stop(); } catch {} });
+
+    connect().catch(() => {});
+  }
+  init();
+})();
+</script>
+</body>
+</html>

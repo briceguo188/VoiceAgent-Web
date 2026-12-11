@@ -1,0 +1,13 @@
+# Core server dependencies
+aiohttp>=3.11
+cryptography>=43.0
+edge-tts>=7.0
+httpx>=0.28
+miniaudio>=1.61
+numpy>=1.26
+pillow>=11.0
+pyogg>=0.6.14a1
+sherpa-onnx>=1.10
+
+# Optional local GPU ASR microservice (asr-gpu/asr_server.py):
+# fastapi uvicorn torch transformers qwen-asr

@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<title>VoiceAgent-Web 控制台</title>
+<style>
+:root{--bg:#0b0d12;--panel:#141821;--panel2:#1a1f2b;--line:#262d3b;--text:#e6e9ef;--dim:#8b93a7;
+  --accent:#4f8cff;--ok:#3ecf8e;--warn:#ffb020;--err:#ff5d5d}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;background:var(--bg);z-index:5}
+header h1{font-size:16px;margin:0;font-weight:600}
+header .sp{flex:1}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;padding:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card.wide{grid-column:1/-1}
+.card h2{font-size:13px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.5px;display:flex;align-items:center;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:12px}
+.chip.on{color:var(--ok);border-color:#1f5b43}
+.chip.off{color:var(--err);border-color:#5b2222}
+.field{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:8px;align-items:center;padding:4px 0}
+.field>span{color:var(--dim);font-size:13px}
+.field .val{color:var(--text);font-size:12px;margin-left:6px}
+input[type=text],input[type=number],select,textarea{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);
+  border-radius:8px;padding:6px 9px;min-width:0;width:100%}
+textarea{min-height:54px;font:12px/1.45 ui-monospace,Consolas,monospace;resize:vertical}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:#3a455c}
+button.primary{background:#1d3a78;border-color:#2f5bb0}
+button.primary:hover{background:#234a94}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px}
+.tool{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tool b{font-size:13px;word-break:break-all}
+.tool p{margin:3px 0 8px;color:var(--dim);font-size:12px}
+.tool .field{grid-template-columns:minmax(90px,40%) 1fr}
+#log{background:#0a0c11;border:1px solid var(--line);border-radius:8px;height:190px;overflow:auto;padding:8px 10px;
+  font:12px/1.5 ui-monospace,Consolas,monospace;color:#aab3c5;white-space:pre-wrap;word-break:break-all;margin-top:10px}
+#log .ok{color:#9be7b5}#log .err{color:#ff8f8f}#log .ev{color:#8b93a7}
+.hint{color:var(--dim);font-size:12px;margin-top:8px;word-break:break-all}
+.hint code{color:#cfe0ff}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);padding:9px 16px;border-radius:10px;background:#1f5b43;color:#eafff4;
+  font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
+#toast.err{background:#5b2222;color:#ffe1e1}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>VoiceAgent-Web 控制台</h1>
+  <span id="chips" class="row"></span>
+  <span class="sp"></span>
+  <label class="row" style="color:var(--dim);font-size:12px"><input type="checkbox" id="auto" checked />自动刷新</label>
+  <button id="refresh">刷新</button>
+</header>
+<main>
+  <section class="card wide" id="lan-card" hidden>
+    <h2>局域网访问</h2>
+    <div class="hint" id="lan-url"></div>
+  </section>
+  <section class="card" id="card-llm"></section>
+  <section class="card" id="card-tts"></section>
+  <section class="card" id="card-asr"></section>
+  <section class="card" id="card-call"></section>
+  <section class="card" id="card-speakers"></section>
+  <section class="card wide" id="card-device"></section>
+  <section class="card wide">
+    <h2>操作日志 <span class="sp" style="flex:1"></span><button id="clear-log">清空</button></h2>
+    <div id="log"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+(function () {
+  "use strict";
+  var qs = new URLSearchParams(location.search);
+  var token = qs.get("token") || "";
+  var STATE = null;
+  var deviceId = "";
+
+  function el(tag, props, kids) {
+    var node = document.createElement(tag);
+    props = props || {};
+    Object.keys(props).forEach(function (k) {
+      if (k === "text") node.textContent = props[k];
+      else if (k === "html") node.innerHTML = props[k];
+      else if (k.indexOf("on") === 0) node.addEventListener(k.slice(2), props[k]);
+      else if (k === "style") node.style.cssText = props[k];
+      else node.setAttribute(k, props[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) node.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return node;
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    var u = new URL(path, location.origin);
+    if (token) u.searchParams.set("token", token);
+    return fetch(u, {
+      method: opts.method || "GET",
+      headers: { "content-type": "application/json" },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var d = {};
+        try { d = JSON.parse(t); } catch (e) { d = { ok: false, error: t.slice(0, 200) || ("HTTP " + r.status) }; }
+        if (!r.ok && !d.error) d.error = "HTTP " + r.status;
+        return d;
+      });
+    });
+  }
+  function toast(msg, isErr) {
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.className = "show" + (isErr ? " err" : "");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { t.className = ""; }, 2200);
+  }
+  function log(text, cls) {
+    var box = document.getElementById("log");
+    var d = new Date();
+    var ts = d.toTimeString().slice(0, 8);
+    box.appendChild(el("div", { class: cls || "ev", text: "[" + ts + "] " + text }));
+    while (box.childElementCount > 200) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ── settings cards ────────────────────────────────────────────────────────
+  var CARDS = [
+    { id: "llm", title: "LLM（模型与思考程度）", fields: [
+      { key: "llm_profile", label: "模型档位", type: "select", options: function (s) { return (s.info.llm_profiles || []).map(function (p) { return [p.id, p.name || p.id]; }); } },
+      { key: "reasoning_mode", label: "思考程度", type: "select", options: function () { return [["off", "关闭（最快）"], ["low", "低"], ["medium", "中"], ["high", "高（最慢）"]]; } },
+      { key: "fast_skills_enabled", label: "L1 秒答（天气/时间等本地直答）", type: "bool" },
+      { key: "shadow_reasoning_effort", label: "影子代理思考深度", type: "static", note: "由 DSH 预设固定为 max" }
+    ]},
+    { id: "tts", title: "TTS（语音合成）", fields: [
+      { key: "tts_backend", label: "后端", type: "select", options: function () { return [["aniflive", "AnifLive 本地 TensorRT"], ["seed-tts", "火山 Seed-TTS 3.0"], ["edge", "Edge-TTS（免费兜底）"]]; } },
+      { key: "seed_voice", label: "Seed-TTS 音色", type: "select", options: function (s) { return (s.info.seed_voices || []).map(function (v) { return [v.id, (v.group ? v.group + " · " : "") + (v.name || v.id)]; }); } },
+      { key: "seed_speed", label: "Seed-TTS 语速", type: "range", min: 0.5, max: 2, step: 0.05 },
+      { key: "edge_voice", label: "Edge 音色", type: "select", options: function (s) { return (s.info.edge_voices || []).map(function (v) { return [v.id, v.name || v.id]; }); } },
+      { key: "edge_rate", label: "Edge 语速（如 +24%）", type: "text" }
+    ]},
+    { id: "asr", title: "ASR / VAD / 声纹 / 情绪", fields: [
+      { key: "asr_backend", label: "识别后端", type: "select", options: function () { return [["qwen3-gpu", "Qwen3-ASR（GPU）"], ["sensevoice-cpu", "SenseVoice（CPU）"]]; } },
+      { key: "asr_language", label: "识别语言", type: "text" },
+      { key: "vad_threshold", label: "VAD 阈值", type: "range", min: 0.1, max: 0.95, step: 0.01 },
+      { key: "vad_silence_s", label: "VAD 静音收尾（秒）", type: "range", min: 0.2, max: 2.5, step: 0.05 },
+      { key: "hotwords", label: "热词（JSON：{\"词\":\"替换\"}）", type: "json" },
+      { key: "jev_enabled", label: "Jev 情绪/忽略判断", type: "bool" },
+      { key: "jev_ignore_enabled", label: "Jev 忽略非对话语音", type: "bool" },
+      { key: "jev_ignore_threshold", label: "Jev 忽略阈值", type: "range", min: 0.1, max: 0.99, step: 0.01 },
+      { key: "jev_emotion_threshold", label: "Jev 情绪阈值", type: "range", min: 0.1, max: 0.99, step: 0.01 },
+      { key: "speaker_enabled", label: "声纹识别", type: "bool" },
+      { key: "speaker_threshold", label: "声纹阈值", type: "range", min: 0.1, max: 0.99, step: 0.01 }
+    ]},
+    { id: "call", title: "对话 / 音乐", fields: [
+      { key: "barge_in", label: "允许打断", type: "bool" },
+      { key: "echo_guard", label: "回声保护", type: "select", options: function () { return [["smart", "智能"], ["mute_while_speaking", "说话时静音麦克风"]]; } },
+      { key: "music_output_mode", label: "音乐输出", type: "select", options: function () { return [["in_page", "页面 / 设备播放"], ["dsh_panel", "DSH 面板"]]; } },
+      { key: "default_city", label: "默认城市", type: "text" },
+      { key: "favorite_cities", label: "常用城市（逗号分隔）", type: "list" },
+      { key: "shadow_announce_mode", label: "影子代理汇报", type: "select", options: function () { return [["auto_idle", "空闲时自动播报"], ["chime_only", "只响提示音"], ["silent", "静默"]]; } },
+      { key: "shadow_chime", label: "影子代理完成提示音", type: "bool" }
+    ]}
+  ];
+
+  function fieldNode(f, settings) {
+    var val = settings[f.key];
+    var row = el("label", { class: "field" }, [el("span", { text: f.label })]);
+    var wrap = el("div", { class: "row" });
+    var input;
+    if (f.type === "select") {
+      input = el("select");
+      var opts = f.options(STATE);
+      var seen = false;
+      opts.forEach(function (o) {
+        var op = el("option", { value: o[0], text: o[1] });
+        if (o[0] === val) { op.selected = true; seen = true; }
+        input.appendChild(op);
+      });
+      if (!seen && val !== undefined) input.appendChild(el("option", { value: val, text: val + "（当前）" }));
+    } else if (f.type === "bool") {
+      input = el("input", { type: "checkbox" });
+      input.checked = !!val;
+    } else if (f.type === "range") {
+      input = el("input", { type: "range", min: f.min, max: f.max, step: f.step });
+      input.value = val;
+      var out = el("span", { class: "val", text: String(val) });
+      input.addEventListener("input", function () { out.textContent = input.value; });
+      wrap.appendChild(input);
+      wrap.appendChild(out);
+      row.appendChild(wrap);
+      return { row: row, input: input, read: function () { return Number(input.value); } };
+    } else if (f.type === "json") {
+      input = el("textarea");
+      input.value = JSON.stringify(val || {}, null, 0);
+    } else if (f.type === "list") {
+      input = el("input", { type: "text" });
+      input.value = Array.isArray(val) ? val.join(", ") : String(val || "");
+    } else if (f.type === "static") {
+      wrap.appendChild(el("span", { class: "val", text: String(val || "—") + (f.note ? " · " + f.note : "") }));
+      row.appendChild(wrap);
+      return { row: row, input: null };
+    } else {
+      input = el("input", { type: "text" });
+      input.value = val === undefined ? "" : String(val);
+    }
+    wrap.appendChild(input);
+    row.appendChild(wrap);
+    return { row: row, input: input, type: f.type };
+  }
+
+  function readField(f, node) {
+    if (!node.input) return undefined;
+    if (f.type === "bool") return node.input.checked;
+    if (f.type === "range") return node.read();
+    if (f.type === "json") {
+      var raw = node.input.value.trim();
+      if (!raw) return {};
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("热词必须是 JSON 对象");
+      return parsed;
+    }
+    if (f.type === "list") return node.input.value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    return node.input.value;
+  }
+
+  function renderCards() {
+    var settings = STATE.info.settings || {};
+    CARDS.forEach(function (card) {
+      var box = document.getElementById("card-" + card.id);
+      box.innerHTML = "";
+      box.appendChild(el("h2", { text: card.title }));
+      var nodes = [];
+      card.fields.forEach(function (f) {
+        var node = fieldNode(f, settings);
+        nodes.push([f, node]);
+        box.appendChild(node.row);
+      });
+      var btn = el("button", { class: "primary", text: "保存" });
+      btn.addEventListener("click", function () {
+        var patch = {};
+        try {
+          nodes.forEach(function (pair) {
+            var v = readField(pair[0], pair[1]);
+            if (v !== undefined) patch[pair[0].key] = v;
+          });
+        } catch (e) { toast(e.message, true); return; }
+        btn.disabled = true;
+        api("/api/console/settings", { method: "POST", body: { patch: patch } }).then(function (r) {
+          btn.disabled = false;
+          if (!r.ok) { toast(r.error || "保存失败", true); log("保存失败：" + (r.error || ""), "err"); return; }
+          toast("已保存" + (r.model_changed ? "，模型/思考程度已同步到在线会话" : ""));
+          log("已保存 " + card.title + "：" + Object.keys(patch).join(", "), "ok");
+          load(true);
+        });
+      });
+      box.appendChild(el("div", { class: "row", style: "margin-top:10px" }, [btn]));
+    });
+  }
+
+  // ── voiceprint management ─────────────────────────────────────────────────
+  var rec = null;
+  function apiRaw(path, body) {
+    var u = new URL(path, location.origin);
+    if (token) u.searchParams.set("token", token);
+    return fetch(u, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: body })
+      .then(function (r) {
+        return r.text().then(function (t) {
+          var d = {};
+          try { d = JSON.parse(t); } catch (e) { d = { ok: false, error: t.slice(0, 200) || ("HTTP " + r.status) }; }
+          if (!r.ok && !d.error) d.error = "HTTP " + r.status;
+          return d;
+        });
+      });
+  }
+  function resampleTo16k(input, rate) {
+    var ratio = rate / 16000;
+    var outLen = Math.floor(input.length / ratio);
+    var out = new Int16Array(outLen);
+    for (var i = 0; i < outLen; i++) {
+      var pos = i * ratio;
+      var i0 = Math.floor(pos);
+      var fr = pos - i0;
+      var s = (input[i0] || 0) * (1 - fr) + (input[i0 + 1] || 0) * fr;
+      s = Math.max(-1, Math.min(1, s));
+      out[i] = s < 0 ? s * 32768 : s * 32767;
+    }
+    return out;
+  }
+  function wavBlob(pcm16) {
+    var buf = new ArrayBuffer(44 + pcm16.length * 2);
+    var v = new DataView(buf);
+    function str(off, s) { for (var i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); }
+    str(0, "RIFF"); v.setUint32(4, 36 + pcm16.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, "data"); v.setUint32(40, pcm16.length * 2, true);
+    for (var i = 0; i < pcm16.length; i++) v.setInt16(44 + i * 2, pcm16[i], true);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+  function startRecording() {
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(function (stream) {
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var src = ctx.createMediaStreamSource(stream);
+      var proc = ctx.createScriptProcessor(4096, 1, 1);
+      var chunks = [];
+      proc.onaudioprocess = function (e) { chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      rec = { stream: stream, ctx: ctx, src: src, proc: proc, chunks: chunks };
+    });
+  }
+  function stopRecording() {
+    var r = rec;
+    rec = null;
+    r.proc.disconnect();
+    r.src.disconnect();
+    r.stream.getTracks().forEach(function (t) { t.stop(); });
+    var rate = r.ctx.sampleRate;
+    r.ctx.close();
+    var total = 0;
+    r.chunks.forEach(function (c) { total += c.length; });
+    var merged = new Float32Array(total);
+    var off = 0;
+    r.chunks.forEach(function (c) { merged.set(c, off); off += c.length; });
+    return { blob: wavBlob(resampleTo16k(merged, rate)), seconds: total / rate };
+  }
+  function renderSpeakers() {
+    var box = document.getElementById("card-speakers");
+    box.innerHTML = "";
+    box.appendChild(el("h2", { text: "声纹管理" }));
+    var sp = (STATE.info && STATE.info.speakers) || {};
+    if (!sp.available) {
+      box.appendChild(el("div", { class: "hint", text: "声纹模型不可用：" + (sp.model || "未找到模型") }));
+      return;
+    }
+    var members = sp.members || {};
+    var names = Object.keys(members);
+    if (!names.length) {
+      box.appendChild(el("div", { class: "hint", text: "还没有任何成员。填姓名后录一段 3～6 秒的说话声即可新增；同一个人可以多录几段提高识别率。" }));
+    } else {
+      var list = el("div", { class: "tools" });
+      names.forEach(function (name) {
+        list.appendChild(el("div", { class: "tool" }, [
+          el("b", { text: name }),
+          el("p", { text: members[name] + " 段录音" }),
+          el("button", { text: "删除", onclick: function () {
+            if (!confirm("删除「" + name + "」的全部声纹录音？")) return;
+            api("/api/console/speakers/delete", { method: "POST", body: { name: name } }).then(function (r) {
+              if (!r.ok) { toast(r.error || "删除失败", true); log("删除声纹失败：" + (r.error || ""), "err"); return; }
+              toast("已删除 " + name);
+              log("已删除声纹：" + name + "（" + (r.removed || []).length + " 段）", "ok");
+              STATE.info.speakers = r;
+              renderSpeakers();
+            });
+          } })
+        ]));
+      });
+      box.appendChild(list);
+    }
+    var nameInput = el("input", { type: "text", placeholder: "成员姓名" });
+    var status = el("span", { class: "val", text: "" });
+    var btn = el("button", { class: "primary", text: "开始录音" });
+    var canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    if (!canRecord) {
+      box.appendChild(el("div", { class: "hint", html: "浏览器只允许在 HTTPS 或本机页面录音。局域网请用 <code>" + String(STATE.https_url || "").replace(/</g, "&lt;") + "</code> 打开控制台（首次要点「继续访问」接受自签证书）。" }));
+    }
+    btn.disabled = !canRecord;
+    btn.addEventListener("click", function () {
+      if (!rec) {
+        if (!nameInput.value.trim()) { toast("先填成员姓名", true); return; }
+        startRecording().then(function () {
+          btn.textContent = "停止并提交";
+          status.textContent = "录音中… 请自然说话 3～6 秒";
+        }).catch(function (e) { toast("无法录音：" + e.message, true); });
+      } else {
+        var out = stopRecording();
+        btn.textContent = "开始录音";
+        if (out.seconds < 1.0) { toast("录音太短，至少 1 秒", true); status.textContent = ""; return; }
+        status.textContent = "已录 " + out.seconds.toFixed(1) + " 秒，上传中…";
+        apiRaw("/api/console/speakers/enroll?name=" + encodeURIComponent(nameInput.value.trim()) + "&ext=.wav", out.blob).then(function (r) {
+          if (!r.ok) { toast(r.error || "新增失败", true); log("新增声纹失败：" + (r.error || ""), "err"); status.textContent = ""; return; }
+          toast("已新增声纹：" + nameInput.value.trim());
+          log("已新增声纹：" + nameInput.value.trim(), "ok");
+          status.textContent = "";
+          STATE.info.speakers = r;
+          renderSpeakers();
+        });
+      }
+    });
+    box.appendChild(el("div", { class: "row", style: "margin-top:10px" }, [nameInput, btn, status]));
+  }
+
+  // ── status chips ──────────────────────────────────────────────────────────
+  function renderChips() {
+    var i = STATE.info || {};
+    var items = [
+      ["DSH", i.dsh && i.dsh.available, i.dsh ? (i.dsh.defaultModel || "") : ""],
+      ["AnifLive", i.aniflive && i.aniflive.available, ""],
+      ["Seed-TTS", i.seed_tts && i.seed_tts.available, ""],
+      ["Qwen3 ASR", i.qwen3_asr && i.qwen3_asr.available, ""],
+      ["Jev", i.jev_router && i.jev_router.available, ""],
+      ["音乐", i.music && i.music.available, ""],
+      ["设备", STATE.devices.length > 0, STATE.devices.length + " 台"]
+    ];
+    var box = document.getElementById("chips");
+    box.innerHTML = "";
+    items.forEach(function (it) {
+      box.appendChild(el("span", { class: "chip " + (it[1] ? "on" : "off"), text: it[0] + (it[2] ? " · " + it[2] : "") }));
+    });
+    var isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.hostname === "[::1]";
+    var lanCard = document.getElementById("lan-card");
+    if (isLocal && STATE.console_url) {
+      lanCard.hidden = false;
+      document.getElementById("lan-url").innerHTML = "手机或别的电脑在同一局域网打开：<code>" + STATE.console_url.replace(/</g, "&lt;") + "</code>（地址里带访问令牌，别外传）";
+    } else {
+      lanCard.hidden = true;
+    }
+  }
+
+  // ── device card ───────────────────────────────────────────────────────────
+  function currentDevice() {
+    for (var i = 0; i < STATE.devices.length; i++) if (STATE.devices[i].device_id === deviceId) return STATE.devices[i];
+    return null;
+  }
+  function callTool(name, args) {
+    return api("/api/xiaozhi/mcp/call", { method: "POST", body: { name: name, arguments: args || {}, device_id: deviceId } }).then(function (r) {
+      if (!r.ok) { toast(r.error || "调用失败", true); log(name + " 失败：" + (r.error || ""), "err"); }
+      else { toast(name + " 已执行"); log(name + " → " + (r.text || "（无返回内容）") + (r.is_error ? "（设备报错）" : ""), "ok"); }
+      return r;
+    });
+  }
+  function toolInput(spec) {
+    if (spec.type === "boolean") { var cb = el("input", { type: "checkbox" }); return { node: cb, read: function () { return cb.checked; } }; }
+    if (spec.type === "integer" || spec.type === "number") {
+      var n = el("input", { type: "number", step: spec.type === "integer" ? "1" : "0.01" });
+      if (spec.minimum !== undefined) n.min = spec.minimum;
+      if (spec.maximum !== undefined) n.max = spec.maximum;
+      return { node: n, read: function () { return n.value === "" ? undefined : Number(n.value); } };
+    }
+    var t = el("input", { type: "text" });
+    return { node: t, read: function () { return t.value === "" ? undefined : t.value; } };
+  }
+  function renderDevice() {
+    var box = document.getElementById("card-device");
+    box.innerHTML = "";
+    box.appendChild(el("h2", { text: "ESP32 设备参数" }));
+    if (!STATE.devices.length) {
+      box.appendChild(el("div", { class: "hint", text: "没有在线设备：真机开机后会自动连上；网页模拟器打开 http://127.0.0.1:8440/xiaozhi/sim 也会出现在这里。" }));
+      return;
+    }
+    var sel = el("select", { style: "max-width:320px" });
+    STATE.devices.forEach(function (d) {
+      var op = el("option", { value: d.device_id, text: d.device_id + (d.simulator ? "（网页模拟器）" : "（真机）") + (d.mcp_ready ? " · MCP " + d.mcp_version : " · MCP 未就绪") });
+      if (d.device_id === deviceId) op.selected = true;
+      sel.appendChild(op);
+    });
+    sel.addEventListener("change", function () { deviceId = sel.value; renderDevice(); });
+    box.appendChild(el("div", { class: "row" }, [el("span", { style: "color:var(--dim)", text: "设备" }), sel]));
+
+    var dev = currentDevice();
+    if (!dev) return;
+    var tools = dev.tools || [];
+    var byName = {};
+    tools.forEach(function (t) { byName[t.name] = t; });
+
+    // quick controls for the most common parameters
+    var quick = el("div", { class: "tools" });
+    var vol = null, volOut = null, br = null, brOut = null;
+    if (byName["self.audio_speaker.set_volume"]) {
+      vol = el("input", { type: "range", min: 0, max: 100, step: 1, value: 60 });
+      volOut = el("span", { class: "val", text: "60" });
+      vol.addEventListener("input", function () { volOut.textContent = vol.value; });
+      vol.addEventListener("change", function () { callTool("self.audio_speaker.set_volume", { volume: Number(vol.value) }); });
+      quick.appendChild(el("div", { class: "tool" }, [el("b", { text: "音量" }), el("div", { class: "row" }, [vol, volOut])]));
+    }
+    if (byName["self.screen.set_brightness"]) {
+      br = el("input", { type: "range", min: 0, max: 100, step: 1, value: 80 });
+      brOut = el("span", { class: "val", text: "80" });
+      br.addEventListener("input", function () { brOut.textContent = br.value; });
+      br.addEventListener("change", function () { callTool("self.screen.set_brightness", { brightness: Number(br.value) }); });
+      quick.appendChild(el("div", { class: "tool" }, [el("b", { text: "屏幕亮度" }), el("div", { class: "row" }, [br, brOut])]));
+    }
+    var emo = el("select");
+    (STATE.emotions || []).forEach(function (e) { emo.appendChild(el("option", { value: e, text: e })); });
+    quick.appendChild(el("div", { class: "tool" }, [el("b", { text: "表情（推送到所有设备）" }),
+      el("div", { class: "row" }, [emo, el("button", { text: "推送", onclick: function () {
+        api("/api/xiaozhi/emoji", { method: "POST", body: { emotion: emo.value } }).then(function (r) {
+          if (!r.ok) { toast(r.error || "推送失败", true); return; }
+          toast("已推送到 " + r.devices + " 台设备");
+          log("表情 " + r.emotion + " → " + r.devices + " 台设备", "ok");
+        });
+      } })])]));
+    if (byName["self.upgrade_firmware"]) {
+      var fw = el("input", { type: "text", value: STATE.firmware_url || "" });
+      quick.appendChild(el("div", { class: "tool" }, [el("b", { text: "固件升级（WiFi）" }),
+        el("p", { text: "下载并写入另一个 OTA 分区后重启；旧固件保留可回退。" }),
+        el("div", { class: "row" }, [fw, el("button", { text: "升级", onclick: function () {
+          if (!fw.value) { toast("先填固件地址", true); return; }
+          if (!confirm("确认让设备下载并刷入这个固件？")) return;
+          callTool("self.upgrade_firmware", { url: fw.value });
+        } })])]));
+    }
+    if (byName["self.assets.set_download_url"]) {
+      var as = el("input", { type: "text", placeholder: "资源包 HTTP 地址" });
+      as.value = STATE.assets_url || "";
+      quick.appendChild(el("div", { class: "tool" }, [el("b", { text: "资源包下载地址" }),
+        el("p", { text: "写入后设备重启时会下载并应用（表情/字体/唤醒词模型）。已预填本机最新资源包。" }),
+        el("div", { class: "row" }, [as, el("button", { text: "设置", onclick: function () {
+          callTool("self.assets.set_download_url", { url: as.value });
+        } })])]));
+    }
+    if (byName["self.wake_word.set"]) {
+      var wwInput = el("input", { type: "text", placeholder: "唤醒词（中文或拼音，如 你好小智）" });
+      var wwThr = el("input", { type: "range", min: 1, max: 99, step: 1, value: 20 });
+      var wwOut = el("span", { class: "val", text: "20" });
+      wwThr.addEventListener("input", function () { wwOut.textContent = wwThr.value; });
+      var wwCur = el("p", { text: "当前唤醒词：读取中…" });
+      api("/api/xiaozhi/mcp/call", { method: "POST", body: { name: "self.wake_word.get", arguments: {}, device_id: deviceId } }).then(function (r) {
+        if (!r.ok) { wwCur.textContent = "当前唤醒词：读取失败（" + (r.error || "") + "）"; return; }
+        var w = {};
+        try { w = JSON.parse(r.text || "{}"); } catch (e) {}
+        var src = w.source === "nvs" ? "控制台设置" : "固件默认";
+        wwCur.textContent = "当前唤醒词：" + (w.text || "—") + "（" + (w.pinyin || "—") + "，阈值 " + (w.threshold > 0 ? w.threshold : 20) + "，" + src + "）";
+        if (w.threshold > 0) { wwThr.value = w.threshold; wwOut.textContent = String(w.threshold); }
+      });
+      quick.appendChild(el("div", { class: "tool" }, [el("b", { text: "语音唤醒词" }), wwCur,
+        el("div", { class: "row" }, [wwInput]),
+        el("div", { class: "row" }, [el("span", { class: "val", text: "灵敏度阈值（越小越灵敏）" }), wwThr, wwOut]),
+        el("button", { text: "应用（设备会重启）", onclick: function () {
+          var v = wwInput.value.trim();
+          if (!v) { toast("先填唤醒词", true); return; }
+          if (!confirm("确认把唤醒词改成「" + v + "」？设备会重启一次。")) return;
+          api("/api/console/device/wake_word", { method: "POST", body: { device_id: deviceId, text: v, threshold: Number(wwThr.value) } }).then(function (r) {
+            if (!r.ok) { toast(r.error || "设置失败", true); log("唤醒词设置失败：" + (r.error || ""), "err"); return; }
+            toast("已设置，设备正在重启");
+            log("唤醒词 → " + (r.text || "") + "（" + (r.pinyin || "") + "），设备重启后生效", "ok");
+          });
+        } })]));
+    }
+    box.appendChild(quick);
+    var statusLine = el("div", { class: "hint", text: "" });
+    box.appendChild(statusLine);
+    if (byName["self.get_device_status"]) {
+      // read the live values so the sliders start at the device's real volume / brightness
+      api("/api/xiaozhi/mcp/call", { method: "POST", body: { name: "self.get_device_status", arguments: {}, device_id: deviceId } }).then(function (r) {
+        if (!r.ok) return;
+        var st = {};
+        try { st = JSON.parse(r.text || "{}"); } catch (e) { return; }
+        if (vol && st.audio_speaker && typeof st.audio_speaker.volume === "number") { vol.value = st.audio_speaker.volume; volOut.textContent = String(st.audio_speaker.volume); }
+        if (br && st.screen && typeof st.screen.brightness === "number") { br.value = st.screen.brightness; brOut.textContent = String(st.screen.brightness); }
+        var parts = [];
+        if (st.battery) parts.push("电量 " + st.battery.level + "%" + (st.battery.charging ? "（充电中）" : ""));
+        if (st.audio_speaker) parts.push("音量 " + st.audio_speaker.volume);
+        if (st.screen) parts.push("亮度 " + st.screen.brightness);
+        statusLine.textContent = parts.length ? "设备当前状态：" + parts.join(" · ") : "";
+      });
+    }
+
+    box.appendChild(el("h2", { style: "margin-top:14px", text: "设备 MCP 工具（" + tools.length + "）" }));
+    var grid = el("div", { class: "tools" });
+    tools.forEach(function (t) {
+      var schema = t.input_schema || {};
+      var props = schema.properties || {};
+      var req = schema.required || [];
+      var inputs = {};
+      var card = el("div", { class: "tool" }, [el("b", { text: t.name }), el("p", { text: t.description || "" })]);
+      Object.keys(props).forEach(function (name) {
+        var spec = props[name] || {};
+        var inp = toolInput(spec);
+        inputs[name] = inp;
+        card.appendChild(el("label", { class: "field" }, [
+          el("span", { text: name + (req.indexOf(name) >= 0 ? " *" : "") + (spec.description ? " — " + spec.description : "") }),
+          inp.node
+        ]));
+      });
+      card.appendChild(el("button", { text: "调用", onclick: function () {
+        var args = {};
+        Object.keys(inputs).forEach(function (name) {
+          var v = inputs[name].read();
+          if (v !== undefined) args[name] = v;
+        });
+        callTool(t.name, args);
+      } }));
+      grid.appendChild(card);
+    });
+    box.appendChild(grid);
+  }
+
+  // ── load / loop ───────────────────────────────────────────────────────────
+  var deviceSig = "";
+  function deviceSignature(d) {
+    return d.devices.map(function (x) { return x.device_id + ":" + x.mcp_ready + ":" + x.tools.length; }).join("|");
+  }
+  function applyState(d, full) {
+    STATE = d;
+    if (!deviceId || !d.devices.some(function (x) { return x.device_id === deviceId; })) {
+      deviceId = d.devices.length ? d.devices[0].device_id : "";
+    }
+    renderChips();
+    var sig = deviceSignature(d);
+    if (full) {
+      renderCards();
+      renderSpeakers();
+      renderDevice();
+      deviceSig = sig;
+    } else if (sig !== deviceSig) {
+      // redraw the device card only when the device list really changed, so edits are not lost
+      renderDevice();
+      deviceSig = sig;
+    }
+  }
+  function load(quiet) {
+    return api("/api/console/state").then(function (d) {
+      if (!d.ok) { toast(d.error || "加载失败", true); return; }
+      applyState(d, true);
+      if (!quiet) log("状态已刷新", "ev");
+    });
+  }
+  function poll() {
+    return api("/api/console/state").then(function (d) {
+      if (d.ok) applyState(d, false);
+    });
+  }
+  document.getElementById("refresh").addEventListener("click", function () { load(); });
+  document.getElementById("clear-log").addEventListener("click", function () { document.getElementById("log").innerHTML = ""; });
+  setInterval(function () {
+    if (document.getElementById("auto").checked && !document.hidden) poll();
+  }, 6000);
+  load();
+})();
+</script>
+</body>
+</html>

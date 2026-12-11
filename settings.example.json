@@ -1,0 +1,32 @@
+{
+  "llm_profile": "deepseek-official-flash",
+  "reasoning_mode": "off",
+  "shadow_reasoning_effort": "max",
+  "tts_backend": "edge",
+  "seed_voice": "multi_female_zhixingnv_v3_uranus_bigtts",
+  "seed_speed": 1.0,
+  "edge_voice": "zh-CN-XiaoxiaoNeural",
+  "edge_rate": "+8%",
+  "music_output_mode": "in_page",
+  "barge_in": true,
+  "echo_guard": "smart",
+  "asr_backend": "sensevoice-cpu",
+  "asr_language": "zh",
+  "vad_threshold": 0.58,
+  "vad_silence_s": 0.55,
+  "hotwords": {},
+  "shadow_announce_mode": "auto_idle",
+  "shadow_chime": true,
+  "default_city": "北京",
+  "favorite_cities": [
+    "北京",
+    "上海"
+  ],
+  "fast_skills_enabled": true,
+  "jev_enabled": false,
+  "jev_ignore_enabled": true,
+  "jev_ignore_threshold": 0.45,
+  "jev_emotion_threshold": 0.85,
+  "speaker_enabled": false,
+  "speaker_threshold": 0.52
+}
