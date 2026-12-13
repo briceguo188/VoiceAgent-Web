@@ -36,11 +36,17 @@ class ArrayLevel:
 class Speech:
     """Reuse Web's local recognition and TTS; no access to the desktop's tools or history."""
 
-    def __init__(self, backend):
+    def __init__(self, backend, dsh=False):
         from asr_vad import LocalAsrEngine
 
         self.backend = backend
-        self.url = os.environ.get("R1_CHAT_URL", "")
+        self.dsh = None
+        if dsh:
+            if backend != "local":
+                raise ValueError("DSH voice requires local TTS")
+            from .voice import VoiceBridge
+            self.dsh = VoiceBridge()
+        self.url = "" if dsh else os.environ.get("R1_CHAT_URL", "")
         self.model = os.environ.get("R1_CHAT_MODEL", "")
         self.key = os.environ.get("R1_CHAT_KEY", "")
         if self.url:
@@ -66,6 +72,8 @@ class Speech:
     async def answer(self, segment):
         result = await asyncio.to_thread(self.asr.transcribe, segment, 16000)
         prompt = result.text.strip()[:500]
+        if prompt and self.dsh:
+            return await self.dsh.answer(segment, prompt)
         if not prompt or not self.url:
             return prompt
         body = {"model": self.model, "messages": [{"role": "user", "content": prompt}],
@@ -253,6 +261,8 @@ def application(token, speech=None):
 
     async def cleanup(_):
         if speech is not None:
+            if getattr(speech, "dsh", None):
+                await speech.dsh.close()
             from tts_engine import close_tts_clients
             await close_tts_clients()
 
@@ -282,10 +292,14 @@ def main():
     parser = argparse.ArgumentParser(description="R1 wake test; no audio accepted unless --talk is set")
     parser.add_argument("--talk", choices=("local", "edge"),
                         help="Local ASR; speak with local AnifLive or explicitly enable Edge TTS")
+    parser.add_argument("--dsh", action="store_true",
+                        help="Use a verified voice profile and the loopback DSH agent with local TTS")
     args = parser.parse_args()
+    if args.dsh and args.talk != "local":
+        parser.error("--dsh requires --talk local")
     logging.basicConfig(level=logging.WARNING)
     LOG.setLevel(logging.INFO)
-    app, host, port, tls = configure(speech=Speech(args.talk) if args.talk else None)
+    app, host, port, tls = configure(speech=Speech(args.talk, dsh=args.dsh) if args.talk else None)
     web.run_app(app, host=host, port=port, ssl_context=tls, access_log=None)
 
 

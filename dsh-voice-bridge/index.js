@@ -14,6 +14,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { installMemory, speakerAuth, speakerPrompt, speakerTools, speakerWorkspace, verifyProfile } from './memory.js'
 
 export const name = 'voice-bridge'
 export const inject = ['agents', 'sessions', 'webServer', 'subagents', 'tools']
@@ -181,6 +182,11 @@ export function apply(ctx, rawConfig) {
   function emit(sessionId, eventType, payload) {
     const entry = bridgeSessions.get(sessionId)
     if (!entry) return
+    if (entry.profile) {
+      if (!['assistant.message', 'turn.end', 'turn.settlement', 'agent.error'].includes(eventType)) return
+      if (eventType === 'agent.error' || eventType === 'turn.settlement') payload = {}
+      if (entry.review && eventType === 'assistant.message') return
+    }
     const frame = `data: ${JSON.stringify({ type: eventType, sessionId, ts: Date.now(), ...payload })}\n\n`
     for (const res of entry.clients) {
       if (res.writableEnded || res.destroyed) {
@@ -588,6 +594,7 @@ export function apply(ctx, rawConfig) {
             turn: event.data?.turn ?? entry.turnCount,
             reason: event.data?.reason?.kind || 'completed',
             isSubagentSettlement: Boolean(entry.currentTurnSettlement),
+            ...(entry.profile ? { memoryChanged: entry.writes > 0 } : {}),
           })
           entry.currentTurnSettlement = false
         }
@@ -795,7 +802,12 @@ export function apply(ctx, rawConfig) {
     subagentStates.clear()
   }, 'voice-bridge-cleanup')
 
-  async function createVoiceSession(body) {
+  async function createVoiceSession(body, profile = null) {
+    const review = !!profile?.review
+    if (profile) {
+      body = { sessionId: body.sessionId, preset: 'voice-speaker', cwd: speakerWorkspace(ctx),
+        reasoningEffort: review ? 'max' : defaultEffort }
+    }
     const sessionId = typeof body.sessionId === 'string' && body.sessionId.trim() ? body.sessionId.trim() : `voice-${randomUUID()}`
     const cwd = typeof body.cwd === 'string' && body.cwd.trim() ? body.cwd.trim() : defaultCwd
     const provider = typeof body.provider === 'string' && body.provider.trim() ? body.provider.trim() : defaultProvider
@@ -803,6 +815,8 @@ export function apply(ctx, rawConfig) {
     const reasoningEffort = typeof body.reasoningEffort === 'string' && body.reasoningEffort.trim() ? body.reasoningEffort.trim() : defaultEffort
     const requestedPreset = typeof body.preset === 'string' && body.preset.trim() ? body.preset.trim() : 'voice-foreground'
 
+    if (!profile && requestedPreset === 'voice-speaker') throw Error('Reserved preset')
+    if (profile && bridgeSessions.has(sessionId)) throw Error('Duplicate session')
     if (bridgeSessions.has(sessionId)) {
       const old = bridgeSessions.get(sessionId)
       bridgeSessions.delete(sessionId)
@@ -815,11 +829,19 @@ export function apply(ctx, rawConfig) {
     const presets = typeof ctx.get === 'function' ? ctx.get('agentPresets') : undefined
     let resolvedPreset = undefined
     let setup = undefined
+    if (profile && !presets) throw Error('Speaker preset unavailable')
     if (presets) {
       const resolved = await presets.resolve(requestedPreset)
       resolvedPreset = resolved.id
+      if (profile && resolvedPreset !== 'voice-speaker') throw Error('Speaker preset unavailable')
       setup = async (agentCtx) => {
         await presets.mount(agentCtx, resolvedPreset)
+        if (profile) {
+          // restrict masks global tools; scoped additions are also checked after setup.
+          agentCtx.tools.restrict({ allow: review ? [] :
+            ctx.tools.schemas().map(t => t.name).filter(n => n === 'voice_get_weather') })
+          installMemory(ctx, agentCtx, sessionId, bridgeSessions, profile)
+        }
       }
     }
 
@@ -840,6 +862,7 @@ export function apply(ctx, rawConfig) {
 
     const entry = {
       sessionId,
+      profile, r1: !!profile && !review, review, writes: 0,
       handle,
       agent: handle.agent,
       preset: resolvedPreset || 'default',
@@ -858,6 +881,15 @@ export function apply(ctx, rawConfig) {
     const sessionTools = ctx.tools && typeof ctx.tools.schemas === 'function'
       ? ctx.tools.schemas(handle.agent).map((t) => t.name)
       : []
+    if (profile) {
+      if (!sessionTools.includes('voice_memory') ||
+          sessionTools.some(name => review ? name !== 'voice_memory' : !speakerTools.has(name))) {
+        bridgeSessions.delete(sessionId)
+        await handle.dispose()
+        throw Error('Unexpected speaker tools')
+      }
+      return { ok: true, sessionId, tools: sessionTools }
+    }
     const skillSvc = ctx.get('skills') || ctx.get('skill')
     let sessionSkills = []
     if (skillSvc && typeof skillSvc.list === 'function') {
@@ -890,6 +922,10 @@ export function apply(ctx, rawConfig) {
     if (!isLoopback(req)) {
       return sendJson(res, 403, { ok: false, error: 'loopback only' })
     }
+    // An R1 process is a dedicated service: the unrestricted desktop path
+    // must not be a second entrance to its sessions or private data directory.
+    const dedicated = process.env.VOICE_R1_BRIDGE_KEY !== undefined
+    if (dedicated && !speakerAuth(req)) return sendJson(res, 403, { ok: false })
     const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1')
     const rawPath = parsedUrl.pathname
     const subPath = rawPath.startsWith(PREFIX) ? rawPath.slice(PREFIX.length) || '/' : rawPath
@@ -960,7 +996,14 @@ export function apply(ctx, rawConfig) {
       // POST /voice-bridge/session/create
       if (subPath === '/session/create' && method === 'POST') {
         const body = await readJson(req)
-        const created = await createVoiceSession(body)
+        const reserved = typeof body.sessionId === 'string' && body.sessionId.trim().startsWith('r1-')
+        if (dedicated && !reserved) return sendJson(res, 403, { ok: false })
+        let profile = null
+        if (reserved) {
+          profile = verifyProfile(body)
+          if (!dedicated || !profile) return sendJson(res, 403, { ok: false })
+        }
+        const created = await createVoiceSession(body, profile)
         return sendJson(res, 200, created)
       }
 
@@ -972,6 +1015,9 @@ export function apply(ctx, rawConfig) {
       const sessionId = decodeURIComponent(m[1])
       const action = m[2] || '/'
       const entry = bridgeSessions.get(sessionId)
+      if (entry?.profile && (!speakerAuth(req) || !['/events', '/prompt', '/cancel', '/dispose'].includes(action))) {
+        return sendJson(res, 403, { ok: false })
+      }
       if (!entry) {
         return sendJson(res, 404, { ok: false, error: `session not found: ${sessionId}` })
       }
@@ -1004,7 +1050,14 @@ export function apply(ctx, rawConfig) {
       // POST /voice-bridge/session/:id/prompt
       if (action === '/prompt' && method === 'POST') {
         const body = await readJson(req)
-        const text = String(body.text || '').trim()
+        let text = String(body.text || '').trim()
+        if (entry.profile) {
+          if (!text || entry.prompted || body.imageBase64 || !entry.clients.size || entry.cwd !== speakerWorkspace(ctx)) {
+            return sendJson(res, 403, { ok: false })
+          }
+          entry.prompted = true
+          text = await speakerPrompt(entry, text)
+        }
         const content = []
         if (text) content.push({ type: 'text', text })
 
@@ -1146,6 +1199,7 @@ export function apply(ctx, rawConfig) {
 
       return sendJson(res, 404, { ok: false, error: `unknown session route: ${method} ${action}` })
     } catch (error) {
+      if (subPath.includes('/r1-') || subPath === '/session/create') return sendJson(res, 500, { ok: false })
       ctx.logger?.warn?.(`[voice-bridge] ${method} ${subPath} error: ${error instanceof Error ? error.stack || error.message : String(error)}`)
       return sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })
     }
