@@ -12,7 +12,7 @@
   - 可选本地 `Qwen-Audio-Jev` 纯声学过滤（情绪识别、对话参与度判定与退出语音决策）及 `ERes2NetV2` 多人声纹识别（Bring Your Own Models）。
   - L1 零 LLM 快路径：时间日期、常用城市预热天气、音乐播放控制、硬件音量/亮度控制与退回待机。
 - **可插拔流式 TTS**：支持 `Edge-TTS`（免费在线兜底）、火山引擎豆包 `Seed-TTS 3.0`（HTTP NDJSON 24 kHz PCM），以及本地 `AnifLive-TTS`（`127.0.0.1:9880`，需自行部署）双流式接口。
-- **音乐播放代理**：通过 `music_bridge.py` 复用本机 `dsh-music-panel` 的 `/music/*` 接口，支持在线搜索、Range 流代理、同步歌词与带 SSRF 校验的封面代理。
+- **音乐播放代理**：通过 `music_bridge.py` 复用本机 `dsh-music-panel` 的 `/music/*` 接口，支持在线搜索、Range 流代理、同步歌词与带 SSRF 校验的封面代理。未指定平台时优先 QQ 音乐，网页和 ESP32 的在线探测与取流默认请求极高（high，320 档）。指定平台优先；搜索或取流可传 quality=standard/high/lossless/hires。实际音质、试听与可播放范围以平台及账号授权为准。第三方音乐面板独立播放时仍使用它自己的设置。
 - **会话持久化与记忆沉淀**：对话归服务端管理（`sessions/*.json`），刷新页面或切换终端自动续接；会话归档后延时交由后台代理提炼长期记忆。
 - **小智 ESP32 硬件桥接与网页模拟器**：独立局域网端口（默认 `8441`），提供免 MQTT 的 OTA 引导、Opus 60 ms 节拍下行流控、设备 MCP 工具代理、480×480 方屏待机时钟/音乐 UI 以及 `/xiaozhi/sim` 浏览器模拟器（详见 [ESP32-UI.md](ESP32-UI.md)）。
 - **本地安全边界**：

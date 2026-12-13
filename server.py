@@ -1182,7 +1182,7 @@ class VoiceSession:
                     {
                         "type": "music.play",
                         "query": query,
-                        "provider": resolved.get("provider", source or "netease"),
+                        "provider": resolved.get("provider", source or "qq"),
                         "tracks": resolved["tracks"],
                     }
                 )

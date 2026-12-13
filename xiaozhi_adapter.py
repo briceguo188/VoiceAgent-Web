@@ -38,7 +38,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from jev_router import cached_display_weather
-from music_bridge import DSH_MUSIC_BASE, _normalize_lyric_lines
+from music_bridge import DSH_MUSIC_BASE, _normalize_lyric_lines, online_quality
 from opus_codec import OpusDecoder, OpusEncoder
 from server import (
     VoiceSession,
@@ -78,7 +78,7 @@ MUSIC_LEGACY_INTERRUPT_WINDOW_S = 2.0
 MUSIC_KEEPALIVE_S = 60.0
 FIRMWARE_BIN = Path(os.environ.get("XIAOZHI_FIRMWARE_PATH", str(ROOT / "firmware" / "xiaozhi.bin")))
 ASSETS_BIN = Path(os.environ.get("XIAOZHI_ASSETS_PATH", str(ROOT / "firmware" / "generated_assets.bin")))
-_MUSIC_CACHE: dict[str, bytes] = {}
+_MUSIC_CACHE: dict[tuple[str, str, str], bytes] = {}
 _MUSIC_CACHE_TRACK_LIMIT = 6 * 1024 * 1024
 _MUSIC_ART = MusicArt()
 _MUSIC_BOOKMARKS = web.AppKey("music_bookmarks", dict)
@@ -911,6 +911,8 @@ class XiaoZhiSession(VoiceSession):
         title = str(track.get("title") or "未知歌曲")
         artist = str(track.get("artist") or "未知歌手")
         params = {"provider": provider, "id": track_id, "token": load_or_create_token()}
+        if provider != "local":
+            params["quality"] = online_quality(track.get("requested_quality"))
         if start_ms:
             params["start_ms"] = str(start_ms)
         qs = urllib.parse.urlencode(params)
@@ -1787,7 +1789,8 @@ async def handle_music_stream(request: web.Request) -> web.StreamResponse:
         start_ms = -1
     if not 0 <= start_ms <= MUSIC_MAX_POSITION_MS:
         return web.json_response({"ok": False, "error": "invalid start_ms"}, status=400)
-    key = f"{provider}:{track_id}"
+    quality = online_quality(request.query.get("quality"))
+    key = (provider, track_id, quality)
     resp = web.StreamResponse(
         status=200,
         headers={"Content-Type": "audio/ogg", "Cache-Control": "no-store", "Accept-Ranges": "none"},
@@ -1808,7 +1811,8 @@ async def handle_music_stream(request: web.Request) -> web.StreamResponse:
     if provider == "local":
         upstream = f"{DSH_MUSIC_BASE}/stream?" + urllib.parse.urlencode({"path": track_id})
     else:
-        upstream = f"{DSH_MUSIC_BASE}/online/stream?" + urllib.parse.urlencode({"provider": provider, "id": track_id})
+        upstream = f"{DSH_MUSIC_BASE}/online/stream?" + urllib.parse.urlencode(
+            {"provider": provider, "id": track_id, "quality": quality})
     buf = bytearray() if not start_ms else None
     client_gone = False
     gen = _transcode_ogg_opus(upstream, start_ms=start_ms, cached=cached)

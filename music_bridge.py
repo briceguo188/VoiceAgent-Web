@@ -37,7 +37,14 @@ PROVIDER_LABELS: dict[str, str] = {
     "local": "本地",
 }
 
-ONLINE_FALLBACK_ORDER = ("netease", "qq", "bodian", "kugouLite")
+ONLINE_FALLBACK_ORDER = ("qq", "netease", "bodian", "kugouLite")
+
+
+def online_quality(value=None) -> str:
+    """Request high; never report the requested quality as an achieved bitrate."""
+    return value if value in ("standard", "high", "lossless", "hires") else "high"
+
+
 _PLAYLIST_SOURCES = {
     "网易云音乐": "netease", "网易云": "netease", "qq音乐": "qq", "qq": "qq",
     "酷狗音乐": "kugouLite", "酷狗": "kugouLite", "波点": "bodian",
@@ -156,7 +163,7 @@ async def drain_dsh_music_control_queue() -> list[dict[str, Any]]:
     return []
 
 
-def _normalize_online_track(raw: dict[str, Any], provider: str, stream_info: dict[str, Any] | None) -> dict[str, Any]:
+def _normalize_online_track(raw: dict[str, Any], provider: str, stream_info: dict[str, Any] | None, quality: str = "high") -> dict[str, Any]:
     tid = str(raw.get("id") or raw.get("onlineId") or "")
     title = str(raw.get("title") or raw.get("name") or "未知歌曲").strip()
     artist = str(raw.get("artist") or "未知歌手").strip()
@@ -183,20 +190,21 @@ def _normalize_online_track(raw: dict[str, Any], provider: str, stream_info: dic
         "album": album,
         "duration_sec": dur,
         "cover_url": cover_proxy,
-        "stream_url": f"/api/music/online/stream?provider={q_prov}&id={q_id}",
+        "stream_url": f"/api/music/online/stream?provider={q_prov}&id={q_id}&quality={online_quality(quality)}",
+        "requested_quality": online_quality(quality),
         "lyrics_url": f"/api/music/online/lyrics?provider={q_prov}&id={q_id}&title={q_title}&artist={q_artist}",
         "preview": bool(info.get("preview", False)) if probed else False,
-        "quality": str(info.get("quality") or raw.get("qualityHint") or "standard"),
+        "quality": str(info.get("quality") or raw.get("qualityHint") or ""),
         "probed": probed,
         "playable": bool(info.get("ok", False)) if probed else False,
     }
 
 
-async def _probe_stream_info(provider: str, track_id: str) -> dict[str, Any]:
+async def _probe_stream_info(provider: str, track_id: str, quality: str = "high") -> dict[str, Any]:
     try:
         r = await _get_http().get(
             f"{DSH_MUSIC_BASE}/online/stream-info",
-            params={"provider": provider, "id": track_id},
+            params={"provider": provider, "id": track_id, "quality": online_quality(quality)},
             timeout=6.0,
         )
         if r.status_code == 200:
@@ -247,7 +255,7 @@ async def _search_local_tracks(query: str, limit: int = 8) -> list[dict[str, Any
     return matched
 
 
-async def _search_provider_playable(provider: str, query: str, limit: int = 8) -> list[dict[str, Any]]:
+async def _search_provider_playable(provider: str, query: str, limit: int = 8, quality: str = "high") -> list[dict[str, Any]]:
     if provider == "local":
         return await _search_local_tracks(query, limit=limit)
     try:
@@ -272,7 +280,7 @@ async def _search_provider_playable(provider: str, query: str, limit: int = 8) -
     # Probe top 5 candidates in parallel to find genuinely playable full tracks first
     probe_slice = raw_results[:5]
     probes = await asyncio.gather(
-        *(_probe_stream_info(provider, str(item.get("id") or item.get("onlineId") or "")) for item in probe_slice)
+        *(_probe_stream_info(provider, str(item.get("id") or item.get("onlineId") or ""), quality) for item in probe_slice)
     )
 
     full_playable: list[dict[str, Any]] = []
@@ -280,7 +288,7 @@ async def _search_provider_playable(provider: str, query: str, limit: int = 8) -
     for item, info in zip(probe_slice, probes):
         if not info.get("ok"):
             continue
-        norm = _normalize_online_track(item, provider, info)
+        norm = _normalize_online_track(item, provider, info, quality)
         if norm["preview"]:
             preview_playable.append(norm)
         else:
@@ -293,7 +301,7 @@ async def _search_provider_playable(provider: str, query: str, limit: int = 8) -
 
     # Append remaining unprobed results only after verified playable hits
     rest: list[dict[str, Any]] = [
-        _normalize_online_track(item, provider, None) for item in raw_results[5:limit]
+        _normalize_online_track(item, provider, None, quality) for item in raw_results[5:limit]
     ]
     return (full_playable + preview_playable + rest)[:limit]
 
@@ -303,6 +311,7 @@ async def resolve_playable_tracks(
     *,
     preferred_source: str = "",
     limit: int = 8,
+    quality: str = "high",
 ) -> dict[str, Any]:
     """Search for a song and return verified playable tracks (preferring full tracks over previews)."""
     q = (query or "").strip()
@@ -324,7 +333,7 @@ async def resolve_playable_tracks(
     best_provider = ""
 
     for prov in order:
-        tracks = await _search_provider_playable(prov, q, limit=limit)
+        tracks = await _search_provider_playable(prov, q, limit=limit, quality=online_quality(quality))
         if not tracks:
             continue
         first = tracks[0]
@@ -372,7 +381,7 @@ async def resolve_music_playlist(name: str, *, preferred_source: str = "") -> di
             log.debug("DSH playlist catalog unavailable for %s: %s", provider, exc)
             return []
 
-    sources = (preferred_source,) if preferred_source else ("netease", "qq")
+    sources = (preferred_source,) if preferred_source else ("qq", "netease")
     rows = [row for batch in await asyncio.gather(*(catalog(source) for source in sources)) for row in batch]
     wanted = name.casefold()
     matches = [entry for entry in rows if str(entry[1].get("name") or "").strip().casefold() == wanted]
@@ -532,7 +541,8 @@ async def handle_music_search(request: web.Request) -> web.Response:
     except ValueError:
         raw_limit = 8
     limit = max(1, min(15, raw_limit))
-    res = await resolve_playable_tracks(q, preferred_source=source, limit=limit)
+    res = await resolve_playable_tracks(q, preferred_source=source, limit=limit,
+                                        quality=online_quality(request.query.get("quality")))
     return web.json_response(res)
 
 
@@ -541,7 +551,8 @@ async def handle_music_online_stream(request: web.Request) -> web.StreamResponse
     track_id = (request.query.get("id") or "").strip()
     if not provider or not track_id:
         return web.json_response({"ok": False, "error": "missing provider or id"}, status=400)
-    qs = urllib.parse.urlencode({"provider": provider, "id": track_id})
+    qs = urllib.parse.urlencode({"provider": provider, "id": track_id,
+                                 "quality": online_quality(request.query.get("quality"))})
     return await _proxy_stream_response(request, f"{DSH_MUSIC_BASE}/online/stream?{qs}")
 
 
