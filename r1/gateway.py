@@ -102,6 +102,26 @@ class Session:
         self.until = self.remaining = 0
         self.detector = self.response = None
         self.level = ArrayLevel()
+        self.can_announce = False
+        self.announcements = asyncio.Queue(maxsize=16)
+
+    def announce(self, label):
+        if not self.can_announce or self.announcements.full() or self.speech is None or self.ws.closed:
+            return False
+        self.announcements.put_nowait((time.monotonic(), label))
+        return True
+
+    async def announce_loop(self):
+        while True:
+            queued, label = await self.announcements.get()
+            while (self.detector is not None and time.monotonic() < self.until
+                   or self.response is not None and not self.response.done()):
+                await asyncio.sleep(.15)
+            if time.monotonic() - queued < 75:
+                # No prompt, no mic and no new conversation. A real wake always wins.
+                self.response = asyncio.create_task(self.answer(None, notice=label))
+                await asyncio.gather(self.response, return_exceptions=True)
+                await asyncio.sleep(1)
 
     async def emit(self, event):
         await self.ws.send_json({"type": event, "turn": self.turn})
@@ -114,10 +134,11 @@ class Session:
             await asyncio.gather(self.response, return_exceptions=True)
             self.response = None
 
-    async def answer(self, segment):
+    async def answer(self, segment, *, notice=None):
         try:
             async with asyncio.timeout(75):
-                reply = await self.speech.answer(segment)
+                prefix = "alarm" if notice is not None else "speech"
+                reply = notice if notice is not None else await self.speech.answer(segment)
                 if not reply:
                     await self.emit("voice.exit")
                     return
@@ -126,13 +147,13 @@ class Session:
                     if not data or len(data) > 8192 or len(data) % 2 or sent + len(data) > 48000 * 60:
                         raise ValueError("bad audio frame")
                     if not sent:
-                        await self.emit("speech.start")
+                        await self.emit(prefix + ".start")
                         start = time.monotonic()
                     # Bound the receiver queue even for a non-streaming synthesizer.
                     await asyncio.sleep(max(0, start + sent / 48000 - .4 - time.monotonic()))
                     await self.ws.send_bytes(data)
                     sent += len(data)
-                await self.emit("speech.stream_done" if sent else "voice.exit")
+                await self.emit(prefix + ".stream_done" if sent else "voice.exit")
         except Exception:
             if not self.ws.closed:
                 await self.emit("error")
@@ -141,7 +162,9 @@ class Session:
         if not isinstance(cmd, dict):
             return
         kind, turn = cmd.get("type"), cmd.get("turn")
-        if kind == "light.ready":
+        if kind == "alarm.ready":
+            self.can_announce = type(cmd.get("version")) is int and cmd["version"] == 1
+        elif kind == "light.ready":
             light_ready(self, cmd)
         elif kind == "light.result":
             light_result(self, cmd)
@@ -184,6 +207,7 @@ class Session:
 
     async def run(self):
         await self.ws.send_json({"type": "session.ready", "uplink": self.speech is not None})
+        pump = asyncio.create_task(self.announce_loop())
         try:
             async for msg in self.ws:
                 if msg.type == WSMsgType.BINARY:
@@ -195,6 +219,8 @@ class Session:
                         continue
                     await self.command(cmd)
         finally:
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
             await self.stop()
 
 
@@ -202,10 +228,10 @@ def application(token, speech=None):
     if not re.fullmatch(r"[0-9a-f]{64}", token):
         raise ValueError("Invalid pairing key")
     expected = ("Bearer " + token).encode("ascii")
-    active = None
+    active = current = None
 
     async def device(request):
-        nonlocal active
+        nonlocal active, current
         auth = request.headers.getall("Authorization", [])
         if (not request.secure or request.query_string or "Origin" in request.headers
                 or len(auth) != 1 or not secrets.compare_digest(auth[0].encode("utf-8"), expected)):
@@ -215,9 +241,10 @@ def application(token, speech=None):
         ws = active = web.WebSocketResponse(heartbeat=20, max_msg_size=2048, compress=False)
         try:
             await ws.prepare(request)
-            await Session(ws, speech).run()
+            current = Session(ws, speech)
+            await current.run()
         finally:
-            active = None
+            active = current = None
         return ws
 
     async def close_device(_):
@@ -231,6 +258,9 @@ def application(token, speech=None):
 
     app = web.Application()
     app.router.add_get("/r1", device, allow_head=False)
+    if getattr(speech, "dsh", None) is not None:
+        from .notify import serve
+        app.cleanup_ctx.append(serve(lambda: current))
     app.on_shutdown.append(close_device)
     app.on_cleanup.append(cleanup)
     return app

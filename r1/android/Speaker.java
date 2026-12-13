@@ -30,7 +30,7 @@ public final class Speaker extends Service {
     private volatile RingLight ring;
     private PowerManager.WakeLock lock;
     private AudioTrack track;
-    private boolean allowAudio;
+    private boolean allowAudio, announcing;
     private long until;
     private int turn, queued, frames;
 
@@ -172,10 +172,28 @@ public final class Speaker extends Service {
             connected = true;
             status(mode);
             if (ring != null) ring.ready(ws);
+            if (allowAudio) ws.send("{\"type\":\"alarm.ready\",\"version\":1}");
             return;
         }
         if (connected && "light.request".equals(type)) {
             if (ring != null) ring.request(ws, msg);
+            return;
+        }
+        // A paired gateway may play a notice without opening the mic or creating a turn.
+        if (connected && allowAudio && "alarm.start".equals(type)) {
+            if (!capturing(now()) && !speaking) {
+                announcing = speaking = true;
+                if (ring != null) ring.activity();
+            }
+            return;
+        }
+        if (announcing && "alarm.stream_done".equals(type)) {
+            int gen = generation;
+            speech.execute(() -> output(gen, null));
+            return;
+        }
+        if (announcing && "error".equals(type)) {
+            stopTurn();
             return;
         }
         if (!connected || turn == 0 || msg.optInt("turn") != turn) return;
@@ -255,7 +273,7 @@ public final class Speaker extends Service {
         until = 0;
         generation++;
         queued = 0;
-        speaking = false;
+        announcing = speaking = false;
         echo.reset();
         speech.execute(() -> {
             if (track != null) { track.release(); track = null; }
