@@ -27,6 +27,7 @@ public final class Speaker extends Service {
     private String host, token;
     private OkHttpClient client;
     private WebSocket socket;
+    private volatile RingLight ring;
     private PowerManager.WakeLock lock;
     private AudioTrack track;
     private boolean allowAudio;
@@ -87,6 +88,8 @@ public final class Speaker extends Service {
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG);
             lock.acquire();
             running = true;
+            try { ring = new RingLight(this); }
+            catch (RuntimeException | LinkageError ignored) { Log.w(TAG, "Ring unavailable"); }
             connect();
             new Thread(mic, "R1-Mic").start();
             return START_STICKY;
@@ -168,9 +171,15 @@ public final class Speaker extends Service {
             allowAudio = msg.getBoolean("uplink");
             connected = true;
             status(mode);
+            if (ring != null) ring.ready(ws);
+            return;
+        }
+        if (connected && "light.request".equals(type)) {
+            if (ring != null) ring.request(ws, msg);
             return;
         }
         if (!connected || turn == 0 || msg.optInt("turn") != turn) return;
+        if (ring != null && ("awake".equals(type) || "speech.start".equals(type))) ring.activity();
         switch (type) {
             case "awake":
                 if (!allowAudio) {
@@ -256,6 +265,7 @@ public final class Speaker extends Service {
 
     @Override public synchronized void onDestroy() {
         running = connected = false;
+        if (ring != null) ring.close();
         if (socket != null) socket.cancel();
         pairing.clear();
         stopTurn();

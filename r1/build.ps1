@@ -56,7 +56,7 @@ if (Compare-Object $expected (Get-ChildItem -LiteralPath ../assets -Force -Name)
 Copy-Item jni/armeabi-v7a/libsherpa-onnx-jni.so ../lib/armeabi-v7a
 $jars = (Get-Item classes.jar,kotlin-stdlib-1.9.24.jar,okhttp-3.12.13.jar,okio-1.17.5.jar).FullName
 Set-Location ..
-$sources = 'Boot','Pairing','Speaker','FrontEnd','RefEcho','Uni4micHalJNI','ArraySource','ArrayService','Microphone' |
+$sources = 'Boot','Pairing','Speaker','FrontEnd','RefEcho','Uni4micHalJNI','ArraySource','ArrayService','Microphone','RingPolicy','RingLight' |
     ForEach-Object { "../android/$_.java" }
 & "$jdk/javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$tools/core-lambda-stubs.jar;$android" -classpath ($jars -join ';') -d classes @sources
 & "$jdk/jar.exe" cf client.jar -C classes .

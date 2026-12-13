@@ -14,6 +14,7 @@ from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 from yarl import URL
 
 from .setup import PRIVATE, validate_address
+from .ring import light_ready, light_result
 
 LOG = logging.getLogger("r1")
 MODES = ("waiting", "4mic-aec", "sw-aec", "wake-unavailable")
@@ -140,7 +141,11 @@ class Session:
         if not isinstance(cmd, dict):
             return
         kind, turn = cmd.get("type"), cmd.get("turn")
-        if kind == "mic.status":
+        if kind == "light.ready":
+            light_ready(self, cmd)
+        elif kind == "light.result":
+            light_result(self, cmd)
+        elif kind == "mic.status":
             mode = cmd.get("mode")
             if mode in MODES and self.mode != mode:
                 self.mode = mode
