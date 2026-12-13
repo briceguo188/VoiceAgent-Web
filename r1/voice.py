@@ -16,7 +16,7 @@ from .setup import PRIVATE
 
 IDLE_SECONDS = 30 * 60
 LIVE_TOOLS = {"voice_memory", "voice_get_weather", "voice_alarm", "voice_schedule",
-              "voice_history", "voice_r1_light"}
+              "voice_history", "voice_r1_light", "voice_background"}
 WITHDRAW = re.compile(r"不要记|别记|忘掉|删除|忘了|删掉|记错|改成|取消|不是|不再")
 SENSITIVE = re.compile(
     r"密码|验证码|令牌|口令|密钥|银行卡|身份证|住址|地址|门锁|助记词|信用卡|手机号|微信号|账号|"

@@ -65,4 +65,3 @@ class NotificationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(notice(self.args, self.args["due"] + 90000))
         self.assertIsNone(notice({**self.args, "label": "<invalid>"}, self.args["due"]))
         self.assertFalse(self.frames)
-

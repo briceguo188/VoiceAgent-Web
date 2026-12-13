@@ -64,6 +64,7 @@ function setup(t){
   function login(id){
     const profile={key:randomBytes(32).toString('hex')},entry={profile,clients:new Set([1]),cwd:directory,
       turnCount:1,agent:{options:{provider:'offline',model:'dummy'}}}
+    entry.voiceRequest='请每小时提醒我喝水并安排一个定时任务'
     const tools={}
     sessions.set(id,entry)
     planner.install({tools:{register:def=>tools[def.name]=def.execute}},id,profile)
@@ -125,6 +126,7 @@ test('native DSH schedules: separate worker; owner-only inbox, list and cancella
   assert.equal((await b.voice_schedule({action:'list'})).items.length,0)
   assert.equal((await b.voice_schedule({action:'cancel',id:r.id})).ok,false)
   x.agent.id='a'
+  a.entry.voiceRequest='取消这个任务'
   assert.equal((await a.voice_schedule({action:'cancel',id:r.id})).ok,true)
   assert.equal(x.rows.size,0);assert.equal(x.handles.size,0)
   await assert.rejects(x.planner.resolve(id,()=>null))
@@ -155,4 +157,21 @@ test('local wakeup clock requires a device receipt and never calls an agent',asy
   assert.equal((await tools.voice_alarm({action:'create',time:'08:01'})).ok,false)
   assert.equal(x.rows.size,0)
   assert.equal(x.store.state.jobs.length,0)
+})
+test('cold resume restores only this job, refuses extra tools and other workspaces',async t=>{
+  const x=setup(t), a=x.login('a')
+  const r=await a.voice_schedule({action:'create',time:'08:00',repeat:'daily',instruction:'准备晨间寄语'})
+  assert.equal(r.ok,true)
+  const [j]=x.store.state.jobs
+  x.handles.clear()
+  const reboot=workspace=>createPlanner(x.ctx,x.sessions,{...x.config,workspace,store:makeStore(x.directory)})
+  await assert.rejects(reboot(()=>x.directory+'-other').resolve(j.sid,()=>null))
+  x.ctx.tools.schemas=()=>[{name:'unexpected'}]
+  await assert.rejects(reboot(()=>x.directory).resolve(j.sid,()=>null))
+  assert.equal(x.handles.size,0)
+  x.ctx.tools.schemas=()=>[{name:'voice_get_weather'}]
+  const planner=reboot(()=>x.directory)
+  assert.equal((await planner.resolve(j.sid,()=>null)).id,j.sid)
+  await assert.rejects(planner.resolve('r1-job-untracked',()=>null))
+  assert.equal(await planner.resolve('ordinary',()=>42),42)
 })

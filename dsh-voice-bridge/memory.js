@@ -16,7 +16,7 @@ const clean = s => typeof s === 'string' && s.length <= 150 && canonical(s) &&
   !restricted.test(s.normalize('NFKC')) ? s.trim() : ''
 const queues = new Map()
 export const speakerTools = new Set(['voice_memory', 'voice_get_weather', 'voice_alarm',
-  'voice_schedule', 'voice_history', 'voice_r1_light'])
+  'voice_schedule', 'voice_history', 'voice_r1_light', 'voice_background'])
 
 export function speakerAuth(req) {
   const key = process.env.VOICE_R1_BRIDGE_KEY

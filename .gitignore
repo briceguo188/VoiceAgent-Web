@@ -57,3 +57,9 @@ MEMORY.md
 *.onnx
 *.pcm
 *.wav
+
+# Dedicated DSH voice state, if a development home is inside this checkout
+.dsh/
+r1-profiles/
+r1-private/
+r1-voice/

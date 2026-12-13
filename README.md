@@ -4,6 +4,8 @@
 
 **斐讯 R1** 可通过[独立的 Android 客户端和语音网关](r1/README.md)接入。先在音箱本地测「你好小智」「小智小智」，再按需开启语音对话。支持尝试系统四麦阵列、调节唤醒灵敏度和播放中打断。
 
+启用 R1 专用 DSH 后，可按声纹管理[记忆](r1/VOICE_MEMORY.md)、[闹钟与定时任务](r1/SCHEDULES.md)，查看自己的后台会话。新版客户端支持[夜间自动熄灯](r1/RING.md)。
+
 ## 主要能力
 
 - **DSH 原生代理架构**：通过 `dsh-voice-bridge` 进程内 Cordis 插件直接复用 `dsh-agent-loop`，前台使用低延迟对话预设（`voice-foreground`），复杂任务派发至后台高思考影子子代理（`voice-shadow`，支持最多 2 层嵌套）并在空闲时语音汇报。

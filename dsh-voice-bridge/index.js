@@ -16,6 +16,11 @@
 import { randomUUID } from 'node:crypto'
 import { installMemory, speakerAuth, speakerPrompt, speakerTools, speakerWorkspace, verifyProfile } from './memory.js'
 
+import { createPlanner, timeHint } from './voice-planner.js'
+import { installRing, installShadowRing } from './ring.js'
+import { installVoiceShadow } from './voice-shadow.js'
+import { notify } from './r1-notify.js'
+
 export const name = 'voice-bridge'
 export const inject = ['agents', 'sessions', 'webServer', 'subagents', 'tools']
 
@@ -172,6 +177,23 @@ export function apply(ctx, rawConfig) {
 
   /** @type {Map<string, any>} rootSessionId -> BridgeSession */
   const bridgeSessions = new Map()
+  const device = (entry, kind, args) => notify(kind, args, entry)
+  const dedicatedSpeaker = /^[a-f0-9]{64}$/.test(process.env.VOICE_R1_BRIDGE_KEY || '')
+  const planner = dedicatedSpeaker ? createPlanner(ctx, bridgeSessions, {
+    workerPreset: 'voice-speaker',
+    provider: defaultProvider, model: defaultModel, send: notify, workspace: () => speakerWorkspace(ctx),
+  }) : null
+  if (planner) installShadowRing(ctx, bridgeSessions, device)
+  else ctx.on('schedule/resolve-agent', (sid, next) => {
+    if (String(sid).startsWith('r1-job-')) throw Error('R1 speaker profile is offline')
+    return next()
+  })
+  function installSpeakerTools(agentCtx, sessionId, profile) {
+    planner.install(agentCtx, sessionId, profile)
+    installVoiceShadow(ctx, agentCtx, sessionId, bridgeSessions, profile, planner, () => speakerWorkspace(ctx))
+    installRing(ctx, agentCtx, sessionId, bridgeSessions, profile,
+      (kind, args) => device(bridgeSessions.get(sessionId), kind, args))
+  }
   /** @type {Map<string, string>} anyDescendantSessionId -> rootSessionId */
   const descendantToRoot = new Map()
   /** @type {Map<string, any>} childSessionId -> tracked subagent state */
@@ -583,13 +605,19 @@ export function apply(ctx, rawConfig) {
           }
         } else if (event.type === 'assistant/message') {
           const text = extractTextFromBlocks(event.data?.message?.content)
+          if (entry.profile && text.trim() && !event.data?.interrupted)
+            entry.spokenTurn = entry.turnCount
+          const receipt = entry.clockReceipt?.turn === entry.turnCount ? entry.clockReceipt.receipt : ''
           emit(id, 'assistant.message', {
             turn: event.data?.turn,
             step: event.data?.step,
-            text,
+            text: receipt && !text.includes(receipt) ? receipt : text,
             interrupted: Boolean(event.data?.interrupted),
           })
         } else if (event.type === 'turn/end') {
+          if (entry.profile && !entry.currentTurnSettlement && event.data?.reason?.kind === 'completed' && entry.clients.size &&
+              entry.spokenTurn === entry.turnCount)
+            planner.delivered(entry)
           emit(id, 'turn.end', {
             turn: event.data?.turn ?? entry.turnCount,
             reason: event.data?.reason?.kind || 'completed',
@@ -676,6 +704,8 @@ export function apply(ctx, rawConfig) {
         } else if (event.type === 'assistant/message') {
           const text = extractTextFromBlocks(event.data?.message?.content)
           if (text) st.lastAssistantText = text
+          if (!event.data?.interrupted && st.voiceOwner && text)
+            planner.child(st.voiceOwner, id, st.depth, st.label, 'assistant', text)
         }
       }
     })
@@ -733,6 +763,17 @@ export function apply(ctx, rawConfig) {
         deliverables: prev?.deliverables ? [...prev.deliverables] : [],
         closingMessage: prev?.closingMessage || '',
       }
+      // The runtime, never a model argument, supplies the parent and depth.
+      const owner = bridgeSessions.get(rootId)
+      if (owner?.r1 && owner.profile && !owner.review && !owner.currentTurnSettlement &&
+          owner.clients.size && owner.turnCount > 0 &&
+          liveChild?.session?.header?.parentSession === parentId &&
+          (parentId === rootId || subagentStates.get(parentId)?.voiceOwner?.profile === owner.profile)) {
+        state.voiceOwner = { profile: owner.profile }
+        planner.child(state.voiceOwner, childId, depth, resolvedLabel, 'user', resolvedLabel)
+        if (parentId === rootId && /灯|亮度/.test(owner.voiceRequest || '') &&
+            /灯|亮度/.test(resolvedLabel)) owner.ringDelegates.set(childId, owner.turnCount)
+      }
       subagentStates.set(childId, state)
       emit(rootId, 'subagent.start', {
         id: state.id,
@@ -754,12 +795,15 @@ export function apply(ctx, rawConfig) {
       const rootId = findRootSessionId(childId) || findRootSessionId(parentId)
       if (!rootId) return
       const st = subagentStates.get(childId)
+      bridgeSessions.get(rootId)?.ringDelegates?.delete(childId)
       const lastMsg = info.lastAssistantMessage
       const fromLastMsg = typeof lastMsg === 'string'
         ? lastMsg
         : extractTextFromBlocks(lastMsg?.content || lastMsg)
       const closing = fromLastMsg || extractTextFromBlocks(info.result?.output) || st?.lastAssistantText || st?.textBuf || ''
       const elapsedMs = st ? Math.max(0, Date.now() - st.startedAt) : 0
+      if (st?.voiceOwner && fromLastMsg && fromLastMsg !== st.lastAssistantText)
+        planner.child(st.voiceOwner, childId, st.depth, st.label, 'assistant', fromLastMsg)
       const stopReason = String(info.stopReason || info.result?.stopReason || 'completed')
       if (st) {
         st.status = 'idle'
@@ -841,6 +885,7 @@ export function apply(ctx, rawConfig) {
           agentCtx.tools.restrict({ allow: review ? [] :
             ctx.tools.schemas().map(t => t.name).filter(n => n === 'voice_get_weather') })
           installMemory(ctx, agentCtx, sessionId, bridgeSessions, profile)
+          if (!review) installSpeakerTools(agentCtx, sessionId, profile)
         }
       }
     }
@@ -872,6 +917,7 @@ export function apply(ctx, rawConfig) {
       activeStep: 0,
       turnCount: 0,
       currentTurnSettlement: false,
+      ringDelegates: new Map(),
       callNameById: new Map(),
       pendingMusicCalls: new Map(),
       createdAt: Date.now(),
@@ -1056,7 +1102,9 @@ export function apply(ctx, rawConfig) {
             return sendJson(res, 403, { ok: false })
           }
           entry.prompted = true
+          if (!entry.review) entry.voiceRequest = text
           text = await speakerPrompt(entry, text)
+          if (!entry.review) text = [timeHint, planner.inbox(entry), text].filter(Boolean).join('\n')
         }
         const content = []
         if (text) content.push({ type: 'text', text })
