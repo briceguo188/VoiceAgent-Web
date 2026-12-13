@@ -2,6 +2,8 @@
 
 基于 DeepSeek Harness (`@deepseek-ai/dsh`) 进程内桥接插件与流式音频管线构建的个人实时语音助手服务端，支持桌面/移动端 Web 工作台与小智（`xiaozhi-esp32`）硬件终端双端接入。
 
+**斐讯 R1** 可通过[独立的 Android 客户端和语音网关](r1/README.md)接入。先在音箱本地测「你好小智」「小智小智」，再按需开启语音对话。支持尝试系统四麦阵列、调节唤醒灵敏度和播放中打断。
+
 ## 主要能力
 
 - **DSH 原生代理架构**：通过 `dsh-voice-bridge` 进程内 Cordis 插件直接复用 `dsh-agent-loop`，前台使用低延迟对话预设（`voice-foreground`），复杂任务派发至后台高思考影子子代理（`voice-shadow`，支持最多 2 层嵌套）并在空闲时语音汇报。
@@ -37,6 +39,7 @@ VoiceAgent-Web/
 ├── dsh-voice-bridge/            # 挂载到 `dsh web` 的进程内 Cordis 插件
 ├── asr-gpu/                     # 可选：Qwen3-ASR-0.6B GPU CUDA Graph 微服务
 ├── jev-gpu/                     # 可选：Qwen-Audio-Jev CUDA 服务启动脚本
+├── r1/                         # 可选：斐讯 R1 采音、唤醒、配对与独立 WSS 语音网关
 ├── static/                      # WebUI、控制面板与小智 480×480 模拟器前端
 ├── test_voice_optimizations.py  # 语音路由、并发去重与小智退出/打断单测
 ├── test_xiaozhi_music_ui.py     # 小智音乐流与封面代理单测
@@ -106,7 +109,7 @@ dsh web --no-open
 ## 测试
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m unittest -v test_voice_optimizations test_xiaozhi_music_ui test_xiaozhi_standby
+.\.venv\Scripts\python.exe -B -m unittest -v test_voice_optimizations test_xiaozhi_music_ui test_xiaozhi_standby test_r1_gateway
 ```
 
 ## 第三方组件与许可

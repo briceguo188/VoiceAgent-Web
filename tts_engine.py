@@ -102,6 +102,7 @@ def _get_http() -> httpx.AsyncClient:
     global _shared_http
     if _shared_http is None or _shared_http.is_closed:
         _shared_http = httpx.AsyncClient(
+            trust_env=False,  # AnifLive is loopback-only: never send speech to an environment proxy.
             timeout=httpx.Timeout(30.0, connect=3.0),
             limits=httpx.Limits(max_keepalive_connections=4, max_connections=8),
         )

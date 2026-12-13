@@ -40,3 +40,20 @@ sessions/
 memory/
 MEMORY.md
 *.log
+
+# Local R1 builds, signing, pairing and capture data
+/r1/private/
+/r1/build/
+*.p12
+*.jks
+*.keystore
+*.key
+*.apk
+*.idsig
+*.aar
+*.class
+*.jar
+*.so
+*.onnx
+*.pcm
+*.wav

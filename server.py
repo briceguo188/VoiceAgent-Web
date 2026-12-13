@@ -2646,7 +2646,8 @@ def create_app(rt: SharedRuntime | None = None, *, lan_token: str | None = None)
 async def _run_dual_servers(
     app: web.Application, host: str, http_port: int, https_port: int, ssl_ctx: ssl.SSLContext
 ) -> None:
-    runner = web.AppRunner(app)
+    # The LAN bootstrap URL may contain a token; never log request lines or Referer.
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     https_site = web.TCPSite(runner, host, https_port, ssl_context=ssl_ctx)
     # Bind cleartext HTTP strictly to loopback 127.0.0.1 (never exposed to LAN)
@@ -2660,7 +2661,7 @@ async def _run_dual_servers(
     try:
         from xiaozhi_adapter import XIAOZHI_HOST, XIAOZHI_PORT, create_xiaozhi_app
 
-        xz_runner = web.AppRunner(create_xiaozhi_app(rt))
+        xz_runner = web.AppRunner(create_xiaozhi_app(rt), access_log=None)
         await xz_runner.setup()
         await web.TCPSite(xz_runner, XIAOZHI_HOST, XIAOZHI_PORT).start()
     except Exception as exc:
